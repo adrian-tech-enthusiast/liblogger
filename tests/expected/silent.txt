@@ -1,0 +1,1 @@
+1 message is lost, the one without a text.
