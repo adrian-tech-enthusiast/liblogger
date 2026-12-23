@@ -5,8 +5,7 @@
 | ![C11](.github/language.svg) | [![coverage](.github/coverage.svg)](https://github.com/adrian-tech-enthusiast/liblogger/actions/workflows/unit-tests.yml) |
 
 A C library to log what a program does: eight levels, and one interface that a program shares with
-its libraries. It is silent until the program names a destination. In development, with no release
-yet.
+its libraries. It is silent until the program names a destination.
 
 ## Features
 
@@ -26,16 +25,28 @@ You need a C compiler that has the atomics of C11, such as `gcc` or `clang`.
 
 ## Installation
 
-There is no release yet. To build the library yourself, clone the repository and run
-`.github/build.sh install`, which writes to `/usr/local`, or to the folder in `PREFIX`:
+The newest version is on the
+[releases page](https://github.com/adrian-tech-enthusiast/liblogger/releases). These commands install
+version 1.0.0:
 
-```bash
-git clone https://github.com/adrian-tech-enthusiast/liblogger.git
-cd liblogger
-.github/build.sh
-sudo .github/build.sh install
-sudo ldconfig
-```
+1. Download the library and its header:
+
+   ```bash
+   VERSION=v1.0.0
+   sudo curl -fL https://github.com/adrian-tech-enthusiast/liblogger/releases/download/$VERSION/liblogger.so -o /usr/local/lib/liblogger.so
+   sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/liblogger/$VERSION/include/logger.h -o /usr/local/include/logger.h
+   ```
+
+2. Tell the system where it is. The second command prints the path when it is found:
+
+   ```bash
+   sudo ldconfig
+   ldconfig -p | grep liblogger.so
+   ```
+
+To put the library into your program instead, link `liblogger.a` from the same release. To build both
+yourself, clone the repository and run `.github/build.sh install`, which writes to `/usr/local`, or to
+the folder in `PREFIX`.
 
 ## Usage
 
@@ -200,6 +211,7 @@ A smaller number is more important.
   `logger_remove()`. Add and remove destinations while only one thread runs.
 - **Your function** can be called by several threads at once. It returns 0, or 1 when the message is
   lost. What it logs itself goes nowhere and counts as lost, because it would call itself without end.
+  It can't add or remove a destination.
 - **In a loop that runs often,** ask `logger_is_on()` first. Otherwise `snprintf()` builds a text that
   nobody wants.
 - **Never log in a signal handler:** a destination may write to a stream, and that isn't allowed there.

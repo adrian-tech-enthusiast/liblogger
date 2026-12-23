@@ -69,7 +69,7 @@ static void send_message(const struct logger_message *message) {
     if (message->level > destination->lowest_level) {
       continue;
     }
-    int status = destination->write(message, destination->context);
+    int status = destination->write_message(message, destination->context);
     if (status != 0) {
       atomic_fetch_add(&lost_count, 1);
     }
@@ -123,7 +123,12 @@ int logger_is_on(enum logger_level level) {
 
 /** {@inheritdoc} */
 int logger_add(const struct logger_destination *destination) {
-  if (destination == NULL || destination->write == NULL || !is_level(destination->lowest_level)) {
+  if (destination == NULL || destination->write_message == NULL || !is_level(destination->lowest_level)) {
+    return 1;
+  }
+
+  // send_message() is going through the list.
+  if (is_inside_destination == 1) {
     return 1;
   }
   size_t index = find_destination(destination);
@@ -137,6 +142,10 @@ int logger_add(const struct logger_destination *destination) {
 
 /** {@inheritdoc} */
 int logger_remove(const struct logger_destination *destination) {
+  // send_message() is going through the list, and would skip the next one.
+  if (is_inside_destination == 1) {
+    return 1;
+  }
   size_t index = find_destination(destination);
   if (index == destination_count) {
     return 1;

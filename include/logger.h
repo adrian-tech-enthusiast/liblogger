@@ -94,7 +94,8 @@ struct logger_message {
  *
  * Several threads can call it at once. The message is only there during the
  * call. When it logs something itself, or calls a library that does, that goes
- * nowhere and counts as lost: otherwise it would call itself without end.
+ * nowhere and counts as lost: otherwise it would call itself without end. It
+ * can't add or remove a destination either.
  *
  * @param const struct logger_message *message
  *   The message.
@@ -115,9 +116,12 @@ struct logger_destination {
   /**
    * Takes each message there.
    *
-   * @var logger_write_function write.
+   * The name isn't "write": POSIX lets write() be a macro. A call of a field with
+   * that name wouldn't compile then.
+   *
+   * @var logger_write_function write_message.
    */
-  logger_write_function write;
+  logger_write_function write_message;
 
   /**
    * Handed to the function as it is.
@@ -233,7 +237,8 @@ int logger_is_on(enum logger_level level);
  *
  * @return int
  *   0 when it is added. 1 when it is NULL, has no function or an unknown level,
- *   when it is there already, or when there are LOGGER_DESTINATION_LIMIT.
+ *   when it is there already, when there are LOGGER_DESTINATION_LIMIT, or when
+ *   the function of a destination asks for it.
  */
 int logger_add(const struct logger_destination *destination);
 
@@ -244,7 +249,8 @@ int logger_add(const struct logger_destination *destination);
  *   The one that was added, by its address.
  *
  * @return int
- *   0 when it is removed; 1 when it wasn't there.
+ *   0 when it is removed. 1 when it wasn't there, or when the function of a
+ *   destination asks for it: the next one would miss the message.
  */
 int logger_remove(const struct logger_destination *destination);
 
