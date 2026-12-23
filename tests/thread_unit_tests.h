@@ -1,0 +1,12 @@
+#ifndef THREAD_UNIT_TESTS_H
+#define THREAD_UNIT_TESTS_H
+
+/**
+ * Test messages of several threads at once.
+ *
+ * @return int
+ *   EXIT_SUCCESS when every test passes; otherwise EXIT_FAILURE.
+ */
+int run_thread_unit_tests(void);
+
+#endif // THREAD_UNIT_TESTS_H
