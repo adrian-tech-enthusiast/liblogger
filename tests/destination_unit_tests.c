@@ -207,12 +207,98 @@ static int test_logging_destination(void) {
   return failure_count;
 }
 
+/**
+ * A destination that wants to change the list of destinations.
+ */
+struct list_changer {
+
+  /**
+   * Itself, which it wants to remove.
+   *
+   * @var struct logger_destination self.
+   */
+  struct logger_destination self;
+
+  /**
+   * Another one, which it wants to add.
+   *
+   * @var struct logger_destination other.
+   */
+  struct logger_destination other;
+
+  /**
+   * What logger_remove() gave.
+   *
+   * @var int remove_status.
+   */
+  int remove_status;
+
+  /**
+   * What logger_add() gave.
+   *
+   * @var int add_status.
+   */
+  int add_status;
+};
+
+/**
+ * Take a message, and try to change the list.
+ *
+ * @param const struct logger_message *message
+ *   Not used.
+ * @param void *context
+ *   The struct list_changer.
+ *
+ * @return int
+ *   0.
+ */
+static int change_list(const struct logger_message *message, void *context) {
+  struct list_changer *changer = context;
+  (void)message;
+  changer->remove_status = logger_remove(&changer->self);
+  changer->add_status = logger_add(&changer->other);
+  return 0;
+}
+
+/**
+ * Let a destination remove itself and add another one. If it could, the next one
+ * would miss the message, and nothing would count it.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_changing_destination(void) {
+  struct recorder next = {.answer = 0};
+  struct recorder late = {.answer = 0};
+  struct list_changer changer = {
+    .self = {change_list, &changer, LOGGER_DEBUG},
+    .other = {record_message, &late, LOGGER_DEBUG},
+    .remove_status = 0,
+    .add_status = 0,
+  };
+  struct logger_destination working = {record_message, &next, LOGGER_DEBUG};
+  int add_status = logger_add(&changer.self);
+  add_status += logger_add(&working);
+  logger_log(LOGGER_INFO, "tests", "a text", 6);
+  int failure_count = report_check("logger_add()", add_status == 0, "a destination that changes the list, and one behind it");
+  failure_count += report_check("a destination that changes the list", changer.remove_status == 1, "it can't remove itself");
+  failure_count += report_check("a destination that changes the list", changer.add_status == 1, "it can't add another one");
+  failure_count += report_check("a destination that changes the list", next.message_count == 1, "the one behind it gets the message");
+  failure_count += report_check("a destination that changes the list", late.message_count == 0, "the other one doesn't");
+  failure_count += check_add(&changer.other, 0, "the program can add it after the message");
+  failure_count += check_remove(&changer.self, 0, "the program can remove it after the message");
+  logger_remove(&changer.other);
+  logger_remove(&working);
+  return failure_count;
+}
+
 /** {@inheritdoc} */
 int run_destination_unit_tests(void) {
   int failure_count = test_refused();
   failure_count += test_many();
   failure_count += test_failing();
   failure_count += test_logging_destination();
+  failure_count += test_changing_destination();
   if (failure_count > 0) {
     return EXIT_FAILURE;
   }
