@@ -32,7 +32,7 @@ struct level_name {
 };
 
 /**
- * The names, by the number of the level.
+ * The names, by the number of the level (RFC 5424, section 6.2.1, table 2).
  */
 static const struct level_name level_names[] = {
   {"Emergency", "EMERGENCY"},

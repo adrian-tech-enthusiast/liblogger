@@ -11,6 +11,11 @@
  *   gets lost is counted, see logger_lost_count().
  * - **Not in a signal handler:** a destination may write to a stream, and that
  *   isn't allowed there.
+ *
+ * @see RFC 5424, The Syslog Protocol (2009), section 6.2.1, for the levels:
+ *   https://www.rfc-editor.org/rfc/rfc5424
+ * @see PSR-3, Logger Interface, section 1.1, for the idea of one interface that
+ *   all libraries share: https://www.php-fig.org/psr/psr-3/
  */
 
 #ifndef LOGGER_H
@@ -40,8 +45,9 @@
 #define LOGGER_TIME_SIZE 64
 
 /**
- * How important a message is: the levels and the numbers of syslog (RFC 5424). A
- * smaller number is more important.
+ * How important a message is: the levels of syslog with their numbers, which are
+ * the severities of RFC 5424, section 6.2.1, table 2. A smaller number is more
+ * important.
  */
 enum logger_level {
   LOGGER_EMERGENCY = 0, // Nothing works any more.
@@ -192,6 +198,8 @@ struct logger_stream {
 
 /**
  * Send a message to each destination that takes its level.
+ *
+ * It takes the level first, as the method log() of PSR-3 does, section 1.1.
  *
  * The caller builds the text with snprintf(), and hands over what that gave. So
  * nobody has to check it:

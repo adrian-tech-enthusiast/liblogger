@@ -5,7 +5,9 @@
 | ![C11](.github/language.svg) | [![coverage](.github/coverage.svg)](https://github.com/adrian-tech-enthusiast/liblogger/actions/workflows/unit-tests.yml) |
 
 A C library to log what a program does: eight levels, and one interface that a program shares with
-its libraries. It is silent until the program names a destination.
+its libraries. It is silent until the program names a destination. The levels are those of syslog, from
+[RFC 5424](https://www.rfc-editor.org/rfc/rfc5424), and the one shared interface is the idea of
+[PSR-3](https://www.php-fig.org/psr/psr-3/).
 
 ## Features
 
@@ -18,6 +20,19 @@ its libraries. It is silent until the program names a destination.
 - **A text that was cut off says so,** and nobody has to check it: you hand over what `snprintf()` gave.
 - **Any thread may log.** One line is one write, so the lines of two threads never mix.
 - **No dependencies:** plain C11 and its standard library. It allocates nothing.
+
+## Standards and papers
+
+| Source | What the library takes from it | Where |
+|---|---|---|
+| [RFC 5424, The Syslog Protocol](https://www.rfc-editor.org/rfc/rfc5424) (IETF, 2009, standards track), section 6.2.1, table 2 | the eight levels with their numbers, from 0 for an emergency to 7 for debug | `enum logger_level` |
+| [PSR-3, Logger Interface](https://www.php-fig.org/psr/psr-3/) (PHP-FIG), section 1.1 | the idea of one interface through which every library of a program logs, and of one function that takes the level first | `logger_log()` |
+
+- **Only the levels are from RFC 5424,** which calls them severities, and level 6 "Informational". The
+  library doesn't write the message format of syslog, and it sends nothing to a syslog server.
+- **PSR-3 is for PHP, and has more:** a method for each level, placeholders in a message, and a context
+  beside it. Here, a message is a finished text. An unknown level counts as a lost message, where PSR-3
+  asks for an exception.
 
 ## Requirements
 
