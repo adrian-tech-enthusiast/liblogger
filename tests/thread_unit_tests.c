@@ -255,22 +255,16 @@ static int count_right_lines(FILE *stream) {
 }
 
 /**
- * Let eight threads write to one file.
+ * Let eight threads log their lines at the same time, and wait for all of them.
  *
  * @return int
- *   The number of tests that failed.
+ *   How many threads started.
  */
-static int test_one_file(void) {
-  struct logger_stream target = {NULL, LOGGER_LONG, NULL};
-  struct logger_destination destination = {logger_write_to_stream, &target, LOGGER_INFO};
+static int log_on_all_threads(void) {
   thrd_t threads[THREAD_COUNT];
   int numbers[THREAD_COUNT];
   int started_count = 0;
-  target.stream = tmpfile();
-  if (target.stream == NULL) {
-    return report_check("eight threads", 0, "a file for their lines");
-  }
-  int add_status = logger_add(&destination);
+  atomic_store(&ready_count, 0);
   for (int i = 0; i < THREAD_COUNT; i++) {
     numbers[i] = i;
     int status = thrd_create(&threads[i], log_lines, &numbers[i]);
@@ -285,6 +279,24 @@ static int test_one_file(void) {
   for (int i = 0; i < started_count; i++) {
     thrd_join(threads[i], NULL);
   }
+  return started_count;
+}
+
+/**
+ * Let eight threads write to one file.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_one_file(void) {
+  struct logger_stream target = {NULL, LOGGER_LONG, NULL};
+  struct logger_destination destination = {logger_write_to_stream, &target, LOGGER_INFO};
+  target.stream = tmpfile();
+  if (target.stream == NULL) {
+    return report_check("eight threads", 0, "a file for their lines");
+  }
+  int add_status = logger_add(&destination);
+  int started_count = log_on_all_threads();
   logger_remove(&destination);
   rewind(target.stream);
   int right_count = count_right_lines(target.stream);
@@ -293,11 +305,37 @@ static int test_one_file(void) {
   return report_check("eight threads", has_started && right_count == THREAD_COUNT * LINE_COUNT, "each of 8000 lines is whole, and in its order");
 }
 
+/**
+ * Let eight threads write to a disk that is full, through a stream without a
+ * buffer.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_full_disk_on_threads(void) {
+  struct logger_stream target = {NULL, LOGGER_LONG, NULL};
+  struct logger_destination destination = {logger_write_to_stream, &target, LOGGER_INFO};
+  target.stream = fopen("/dev/full", "w");
+  if (target.stream == NULL) {
+    return report_check("eight threads", 0, "/dev/full is there");
+  }
+  int buffer_status = setvbuf(target.stream, NULL, _IONBF, 0);
+  int add_status = logger_add(&destination);
+  size_t lost_before = logger_lost_count();
+  int started_count = log_on_all_threads();
+  size_t lost_count = logger_lost_count() - lost_before;
+  logger_remove(&destination);
+  fclose(target.stream);
+  int has_started = buffer_status == 0 && add_status == 0 && started_count == THREAD_COUNT;
+  return report_check("eight threads", has_started && lost_count == THREAD_COUNT * LINE_COUNT, "each of 8000 lines that a full disk loses is counted");
+}
+
 /** {@inheritdoc} */
 int run_thread_unit_tests(void) {
   int failure_count = test_meeting();
   failure_count += test_many_threads();
   failure_count += test_one_file();
+  failure_count += test_full_disk_on_threads();
   if (failure_count > 0) {
     return EXIT_FAILURE;
   }

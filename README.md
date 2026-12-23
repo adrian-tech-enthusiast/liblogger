@@ -104,6 +104,13 @@ int main(void) {
     fprintf(stderr, "Error: cannot open program.log.\n");
     return EXIT_FAILURE;
   }
+
+  // Without a buffer, logger_lost_count() is right with several threads too.
+  if (setvbuf(log, NULL, _IONBF, 0) != 0) {
+    fprintf(stderr, "Error: cannot take the buffer from program.log.\n");
+    fclose(log);
+    return EXIT_FAILURE;
+  }
   struct logger_stream stream = {log, LOGGER_LONG, write_time};
   struct logger_destination file = {logger_write_to_stream, &stream, LOGGER_DEBUG};
   if (logger_add(&file) != 0) {
@@ -197,7 +204,9 @@ A smaller number is more important.
   nobody wants.
 - **Never log in a signal handler:** a destination may write to a stream, and that isn't allowed there.
 - **`logger_lost_count()`** tells how many messages got lost. A program can look at it before it ends.
-  With several threads and a full disk, a few may be missing in the count.
+  When several threads write to a stream with a buffer, and the disk is full, many of the lost ones can
+  be missing in the count. Without a buffer it is exact: `stderr` has none, and `setvbuf()` takes it from
+  a file, as in the example above. That costs no time, because each line is flushed anyway.
 - **A message is one line of a stream.** Each control character in it becomes a space, and a line of more
   than 1,024 bytes ends with ` [cut off]`.
 - **A disk that fills up can leave half a line.** The next message that goes through stands right behind

@@ -268,8 +268,11 @@ size_t logger_lost_count(void);
  *   " [cut off]". A letter of several bytes can be cut in its middle.
  * - **A disk that fills up can leave half a line.** The next message that goes
  *   through stands right behind it.
- * - **On a full disk, a few messages of several threads may not be counted** as
- *   lost: the flush of one thread takes the line of another one along.
+ * - **Without a buffer, each lost message counts.** stderr has none, and
+ *   setvbuf(stream, NULL, _IONBF, 0) takes it from a file. That costs no time,
+ *   because each line is flushed anyway. With a buffer, the flush of one thread
+ *   takes the lines of others along: when several threads write to a full disk,
+ *   many lost messages can be missing in logger_lost_count().
  *
  * @param const struct logger_message *message
  *   The message.
