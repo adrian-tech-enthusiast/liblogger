@@ -1,5 +1,7 @@
 #include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <threads.h>
 #include "../include/logger.h"
 #include "report.h"
@@ -14,6 +16,11 @@
  * The messages of each thread.
  */
 #define MESSAGE_COUNT 5000
+
+/**
+ * The lines of each thread in a file.
+ */
+#define LINE_COUNT 1000
 
 /**
  * Count a message, and lose it.
@@ -169,10 +176,128 @@ static int test_many_threads(void) {
   return failure_count;
 }
 
+/**
+ * How many threads are ready to log their lines.
+ */
+static atomic_int ready_count = 0;
+
+/**
+ * Log the lines of one thread, each with its number, once all threads are there.
+ * One thread alone would be done before the next one starts.
+ *
+ * @param void *argument
+ *   The number of the thread, an int.
+ *
+ * @return int
+ *   0.
+ */
+static int log_lines(void *argument) {
+  const int *number = argument;
+  char text[80];
+  atomic_fetch_add(&ready_count, 1);
+  while (atomic_load(&ready_count) < THREAD_COUNT) {
+    thrd_yield();
+  }
+  for (int i = 0; i < LINE_COUNT; i++) {
+    int length = snprintf(text, sizeof(text), "line %d of thread %d.", i, *number);
+    logger_log(LOGGER_INFO, "tests", text, length);
+  }
+  return 0;
+}
+
+/**
+ * Find the thread whose next line this is.
+ *
+ * @param const char *line
+ *   The line, with its line feed.
+ * @param const int *next_lines
+ *   The number of the next line of each thread.
+ *
+ * @return int
+ *   The number of the thread, or THREAD_COUNT when the line isn't the next one of
+ *   any of them.
+ */
+static int find_thread(const char *line, const int *next_lines) {
+  for (int i = 0; i < THREAD_COUNT; i++) {
+    // At most 53 bytes, with two numbers of 11 characters.
+    char expected[80];
+    (void)snprintf(expected, sizeof(expected), "INFO tests: line %d of thread %d.\n", next_lines[i], i);
+    int difference = strcmp(line, expected);
+    if (difference == 0) {
+      return i;
+    }
+  }
+  return THREAD_COUNT;
+}
+
+/**
+ * Read the lines of all threads. Each one has to be whole, and those of a thread
+ * have to stand in their order.
+ *
+ * @param FILE *stream
+ *   The file, at its start.
+ *
+ * @return int
+ *   How many lines are as they have to be.
+ */
+static int count_right_lines(FILE *stream) {
+  int next_lines[THREAD_COUNT] = {0};
+  int right_count = 0;
+  char line[200];
+  while (fgets(line, sizeof(line), stream) != NULL) {
+    int thread = find_thread(line, next_lines);
+    if (thread < THREAD_COUNT) {
+      right_count++;
+      next_lines[thread]++;
+    }
+  }
+  return right_count;
+}
+
+/**
+ * Let eight threads write to one file.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_one_file(void) {
+  struct logger_stream target = {NULL, LOGGER_LONG, NULL};
+  struct logger_destination destination = {logger_write_to_stream, &target, LOGGER_INFO};
+  thrd_t threads[THREAD_COUNT];
+  int numbers[THREAD_COUNT];
+  int started_count = 0;
+  target.stream = tmpfile();
+  if (target.stream == NULL) {
+    return report_check("eight threads", 0, "a file for their lines");
+  }
+  int add_status = logger_add(&destination);
+  for (int i = 0; i < THREAD_COUNT; i++) {
+    numbers[i] = i;
+    int status = thrd_create(&threads[i], log_lines, &numbers[i]);
+    if (status != thrd_success) {
+      break;
+    }
+    started_count++;
+  }
+
+  // The others must not wait for a thread that never started.
+  atomic_fetch_add(&ready_count, THREAD_COUNT - started_count);
+  for (int i = 0; i < started_count; i++) {
+    thrd_join(threads[i], NULL);
+  }
+  logger_remove(&destination);
+  rewind(target.stream);
+  int right_count = count_right_lines(target.stream);
+  fclose(target.stream);
+  int has_started = add_status == 0 && started_count == THREAD_COUNT;
+  return report_check("eight threads", has_started && right_count == THREAD_COUNT * LINE_COUNT, "each of 8000 lines is whole, and in its order");
+}
+
 /** {@inheritdoc} */
 int run_thread_unit_tests(void) {
   int failure_count = test_meeting();
   failure_count += test_many_threads();
+  failure_count += test_one_file();
   if (failure_count > 0) {
     return EXIT_FAILURE;
   }

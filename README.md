@@ -12,11 +12,12 @@ yet.
 
 - **The eight levels** of syslog, from emergency to debug.
 - **Silent by itself:** a library can log, and still prints nothing until the program wants it.
-- **Up to eight destinations,** each with a function of your own and the least important level that it
-  takes.
+- **Up to eight destinations,** each with the least important level that it takes: a screen, a file, or
+  a function of your own.
+- **Two forms of a line:** `Warning: ...` for a screen, and one with the time and the source for a file.
 - **A log call never fails for its caller,** and `errno` stays as it was. What gets lost is counted.
 - **A text that was cut off says so,** and nobody has to check it: you hand over what `snprintf()` gave.
-- **Any thread may log.**
+- **Any thread may log.** One line is one write, so the lines of two threads never mix.
 - **No dependencies:** plain C11 and its standard library. It allocates nothing.
 
 ## Requirements
@@ -45,19 +46,10 @@ sudo ldconfig
 #include <stdlib.h>
 #include <logger.h>
 
-// Takes each message to a stream.
-static int print_message(const struct logger_message *message, void *context) {
-  FILE *stream = context;
-  int length = fprintf(stream, "%s: %s\n", message->source, message->text);
-  if (length < 0) {
-    return 1;
-  }
-  return 0;
-}
-
 int main(void) {
-  // Warnings, errors and everything above.
-  struct logger_destination screen = {print_message, stdout, LOGGER_WARNING};
+  // Warnings, errors and everything above, in the short form.
+  struct logger_stream stream = {stderr, LOGGER_SHORT, NULL};
+  struct logger_destination screen = {logger_write_to_stream, &stream, LOGGER_WARNING};
   if (logger_add(&screen) != 0) {
     fprintf(stderr, "Error: the destination was refused.\n");
     return EXIT_FAILURE;
@@ -78,7 +70,106 @@ int main(void) {
 It prints:
 
 ```
-calibrate: only 180 of 200 runs finished.
+Warning: only 180 of 200 runs finished.
+```
+
+### Example: everything in a file, with the time
+
+The library reads no clock: you give the function that writes the time. It has to be safe with threads,
+so it can't use `gmtime()`. `gmtime_r()` is from POSIX.
+
+```c
+#define _POSIX_C_SOURCE 200809L
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+#include <logger.h>
+
+static int write_time(char *text, size_t size) {
+  time_t now = time(NULL);
+  struct tm parts;
+  if (gmtime_r(&now, &parts) == NULL) {
+    return 1;
+  }
+  size_t length = strftime(text, size, "%Y-%m-%d %H:%M:%S", &parts);
+  if (length == 0) {
+    return 1;
+  }
+  return 0;
+}
+
+int main(void) {
+  FILE *log = fopen("program.log", "a");
+  if (log == NULL) {
+    fprintf(stderr, "Error: cannot open program.log.\n");
+    return EXIT_FAILURE;
+  }
+  struct logger_stream stream = {log, LOGGER_LONG, write_time};
+  struct logger_destination file = {logger_write_to_stream, &stream, LOGGER_DEBUG};
+  if (logger_add(&file) != 0) {
+    fprintf(stderr, "Error: the destination was refused.\n");
+    fclose(log);
+    return EXIT_FAILURE;
+  }
+
+  logger_log(LOGGER_INFO, "calibrate", "200 runs start.", 0);
+  logger_log(LOGGER_WARNING, "calibrate", "only 180 of 200 runs finished.", 0);
+
+  // First the destination, then its file.
+  logger_remove(&file);
+  fclose(log);
+  if (logger_lost_count() > 0) {
+    fprintf(stderr, "Warning: program.log is not complete.\n");
+  }
+  return EXIT_SUCCESS;
+}
+```
+
+The file then ends with:
+
+```
+2026-12-22 21:05:12 INFO calibrate: 200 runs start.
+2026-12-22 21:05:12 WARNING calibrate: only 180 of 200 runs finished.
+```
+
+### Example: a function of your own
+
+A destination is a function, so messages can go anywhere: to a window, or to a list in a test. This one
+only counts them, and the program can end with an error when something went wrong on the way.
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+#include <logger.h>
+
+static int count_message(const struct logger_message *message, void *context) {
+  int *count = context;
+  (void)message;
+  (*count)++;
+  return 0;
+}
+
+int main(void) {
+  int warning_count = 0;
+  struct logger_destination counter = {count_message, &warning_count, LOGGER_WARNING};
+  if (logger_add(&counter) != 0) {
+    fprintf(stderr, "Error: the destination was refused.\n");
+    return EXIT_FAILURE;
+  }
+
+  logger_log(LOGGER_INFO, "calibrate", "200 runs start.", 0);
+  logger_log(LOGGER_WARNING, "calibrate", "only 180 of 200 runs finished.", 0);
+  logger_remove(&counter);
+
+  printf("%d warning.\n", warning_count);
+  return EXIT_SUCCESS;
+}
+```
+
+It prints:
+
+```
+1 warning.
 ```
 
 ### The levels
@@ -92,7 +183,7 @@ A smaller number is more important.
 | `LOGGER_CRITICAL` | an important part has failed |
 | `LOGGER_ERROR` | something failed, and the program goes on |
 | `LOGGER_WARNING` | something looks odd, and nothing has failed |
-| `LOGGER_NOTICE` | something normal that is worth to know |
+| `LOGGER_NOTICE` | something normal that is worth knowing |
 | `LOGGER_INFO` | what the program does |
 | `LOGGER_DEBUG` | details for whoever looks for a mistake |
 
@@ -106,6 +197,11 @@ A smaller number is more important.
   nobody wants.
 - **Never log in a signal handler:** a destination may write to a stream, and that isn't allowed there.
 - **`logger_lost_count()`** tells how many messages got lost. A program can look at it before it ends.
+  With several threads and a full disk, a few may be missing in the count.
+- **A message is one line of a stream.** Each control character in it becomes a space, and a line of more
+  than 1,024 bytes ends with ` [cut off]`.
+- **A disk that fills up can leave half a line.** The next message that goes through stands right behind
+  it.
 
 ### Compiling
 
@@ -126,6 +222,7 @@ Each function is described in [`include/logger.h`](include/logger.h):
 | `logger_add()` | adds a destination, a `struct logger_destination` |
 | `logger_remove()` | removes it |
 | `logger_lost_count()` | gives the number of messages that got lost |
+| `logger_write_to_stream()` | writes a message to a stream: the function of a destination, with a `struct logger_stream` |
 
 ## Contributing
 
