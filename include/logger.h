@@ -17,6 +17,7 @@
 #define LOGGER_H
 
 #include <stddef.h>
+#include <stdio.h>
 
 #ifdef __STDC_NO_ATOMICS__
 #error "liblogger needs a compiler that has the atomics of C11, <stdatomic.h>."
@@ -28,6 +29,17 @@
 #define LOGGER_DESTINATION_LIMIT 8
 
 /**
+ * The longest line that logger_write_to_stream() writes, with its line feed. A
+ * longer one is cut, and ends with " [cut off]".
+ */
+#define LOGGER_LINE_SIZE 1024
+
+/**
+ * The room for the text of a time, with the zero at its end.
+ */
+#define LOGGER_TIME_SIZE 64
+
+/**
  * How important a message is: the levels and the numbers of syslog (RFC 5424). A
  * smaller number is more important.
  */
@@ -37,7 +49,7 @@ enum logger_level {
   LOGGER_CRITICAL = 2,  // An important part has failed.
   LOGGER_ERROR = 3,     // Something failed, and the program goes on.
   LOGGER_WARNING = 4,   // Something looks odd, and nothing has failed.
-  LOGGER_NOTICE = 5,    // Something normal that is worth to know.
+  LOGGER_NOTICE = 5,    // Something normal that is worth knowing.
   LOGGER_INFO = 6,      // What the program does.
   LOGGER_DEBUG = 7      // Details for whoever looks for a mistake.
 };
@@ -124,6 +136,57 @@ struct logger_destination {
 };
 
 /**
+ * Writes the time as a text, such as "2026-12-22 21:05:12".
+ *
+ * The library reads no clock. Several threads can call the function at once, so
+ * it can't use gmtime(), which has one hidden block for all of them.
+ *
+ * @param char *text
+ *   Gets the text. All its bytes are 0 before.
+ * @param size_t size
+ *   The room, LOGGER_TIME_SIZE.
+ *
+ * @return int
+ *   0, or 1 when there is no time. Then the line has none.
+ */
+typedef int (*logger_time_function)(char *text, size_t size);
+
+/**
+ * What a line looks like.
+ */
+enum logger_form {
+  LOGGER_SHORT, // For a screen: "Warning: the text".
+  LOGGER_LONG   // For a file: "2026-12-22 21:05:12 WARNING source: the text".
+};
+
+/**
+ * A stream for messages: the context of logger_write_to_stream().
+ */
+struct logger_stream {
+
+  /**
+   * The stream, such as stderr. The program opens and closes it.
+   *
+   * @var FILE *stream.
+   */
+  FILE *stream;
+
+  /**
+   * What a line looks like.
+   *
+   * @var enum logger_form form.
+   */
+  enum logger_form form;
+
+  /**
+   * Writes the time for the long form, or NULL for lines without one.
+   *
+   * @var logger_time_function write_time.
+   */
+  logger_time_function write_time;
+};
+
+/**
  * Send a message to each destination that takes its level.
  *
  * The caller builds the text with snprintf(), and hands over what that gave. So
@@ -193,5 +256,33 @@ int logger_remove(const struct logger_destination *destination);
  *   The number of messages.
  */
 size_t logger_lost_count(void);
+
+/**
+ * Write a message to a stream, as one line: the function of a destination, whose
+ * context is a struct logger_stream.
+ *
+ * - **One line is one write,** so the lines of two threads never mix. Then the
+ *   stream is flushed: a program that crashes has its last lines in the file.
+ * - **Each control character becomes a space,** so that a message stays one line.
+ * - **A text that was cut off,** by the caller or by LOGGER_LINE_SIZE, ends with
+ *   " [cut off]". A letter of several bytes can be cut in its middle.
+ * - **A disk that fills up can leave half a line.** The next message that goes
+ *   through stands right behind it.
+ * - **Without a buffer, each lost message counts.** stderr has none, and
+ *   setvbuf(stream, NULL, _IONBF, 0) takes it from a file. That costs no time,
+ *   because each line is flushed anyway. With a buffer, the flush of one thread
+ *   takes the lines of others along: when several threads write to a full disk,
+ *   many lost messages can be missing in logger_lost_count().
+ *
+ * @param const struct logger_message *message
+ *   The message.
+ * @param void *context
+ *   The struct logger_stream.
+ *
+ * @return int
+ *   0 when the line is written. 1 when it is lost, or when something is NULL that
+ *   must not be, or the level or the form isn't one of those above.
+ */
+int logger_write_to_stream(const struct logger_message *message, void *context);
 
 #endif // LOGGER_H

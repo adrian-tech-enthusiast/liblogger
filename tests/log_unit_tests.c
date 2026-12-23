@@ -131,8 +131,10 @@ static int test_levels(void) {
       }
     }
     logger_remove(&destination);
+
+    // 60 bytes, because the number has one digit.
     char name[80];
-    snprintf(name, sizeof(name), "a destination down to level %d gets that level and all above", lowest);
+    (void)snprintf(name, sizeof(name), "a destination down to level %d gets that level and all above", lowest);
     failure_count += report_check("logger_log()", wrong_count == 0, name);
   }
   return failure_count;
