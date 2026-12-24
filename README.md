@@ -225,8 +225,8 @@ A smaller number is more important.
 - **A destination stays yours.** The logger keeps its address, so it has to stay as it is until
   `logger_remove()`. Add and remove destinations while only one thread runs.
 - **Your function** can be called by several threads at once. It returns 0, or 1 when the message is
-  lost. What it logs itself goes nowhere and counts as lost, because it would call itself without end.
-  It can't add or remove a destination.
+  lost. What it logs itself goes nowhere, because it would call itself without end. It counts as lost
+  when a destination takes its level. Your function can't add or remove a destination.
 - **In a loop that runs often,** ask `logger_is_on()` first. Otherwise `snprintf()` builds a text that
   nobody wants.
 - **Never log in a signal handler:** a destination may write to a stream, and that isn't allowed there.

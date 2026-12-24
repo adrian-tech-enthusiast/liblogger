@@ -2,9 +2,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <test.h>
 #include "../include/logger.h"
 #include "recorder.h"
-#include "report.h"
 #include "stream_unit_tests.h"
 
 /**
@@ -125,16 +125,13 @@ static int fill_time(char *text, size_t size) {
 static int check_line(struct logger_stream target, const struct logger_message *message, const char *expected, const char *name) {
   target.stream = tmpfile();
   if (target.stream == NULL) {
-    return report_check("logger_write_to_stream()", 0, "a file for a line");
+    return unit_test_report("logger_write_to_stream()", 0, "a file for a line");
   }
-  char line[BLOCK_SIZE] = "";
   int status = logger_write_to_stream(message, &target);
-  rewind(target.stream);
-  size_t length = fread(line, 1, sizeof(line), target.stream);
-  fclose(target.stream);
   size_t expected_length = strlen(expected);
-  int is_right = status == 0 && length == expected_length && memcmp(line, expected, length) == 0;
-  return report_check("logger_write_to_stream()", is_right, name);
+  int is_same = unit_test_stream_holds(target.stream, expected, expected_length);
+  fclose(target.stream);
+  return unit_test_report("logger_write_to_stream()", status == 0 && is_same == 1, name);
 }
 
 /**
@@ -279,7 +276,7 @@ static int test_lengths(void) {
 static int test_refused(void) {
   FILE *stream = tmpfile();
   if (stream == NULL) {
-    return report_check("logger_write_to_stream()", 0, "a file for no line");
+    return unit_test_report("logger_write_to_stream()", 0, "a file for no line");
   }
   const struct logger_message message = {LOGGER_INFO, "tests", "a text", 0};
   const struct logger_message above = {(enum logger_level)8, "tests", "a text", 0};
@@ -290,24 +287,24 @@ static int test_refused(void) {
   struct logger_stream without_stream = {NULL, LOGGER_LONG, NULL};
   struct logger_stream unknown_form = {stream, (enum logger_form)2, NULL};
   int status = logger_write_to_stream(NULL, &target);
-  int failure_count = report_check("logger_write_to_stream()", status == 1, "no message is refused");
+  int failure_count = unit_test_report("logger_write_to_stream()", status == 1, "no message is refused");
   status = logger_write_to_stream(&message, NULL);
-  failure_count += report_check("logger_write_to_stream()", status == 1, "no context is refused");
+  failure_count += unit_test_report("logger_write_to_stream()", status == 1, "no context is refused");
   status = logger_write_to_stream(&message, &without_stream);
-  failure_count += report_check("logger_write_to_stream()", status == 1, "no stream is refused");
+  failure_count += unit_test_report("logger_write_to_stream()", status == 1, "no stream is refused");
   status = logger_write_to_stream(&message, &unknown_form);
-  failure_count += report_check("logger_write_to_stream()", status == 1, "an unknown form is refused");
+  failure_count += unit_test_report("logger_write_to_stream()", status == 1, "an unknown form is refused");
   status = logger_write_to_stream(&above, &target);
-  failure_count += report_check("logger_write_to_stream()", status == 1, "a level above the last one is refused");
+  failure_count += unit_test_report("logger_write_to_stream()", status == 1, "a level above the last one is refused");
   status = logger_write_to_stream(&below, &target);
-  failure_count += report_check("logger_write_to_stream()", status == 1, "a level below the first one is refused");
+  failure_count += unit_test_report("logger_write_to_stream()", status == 1, "a level below the first one is refused");
   status = logger_write_to_stream(&without_source, &target);
-  failure_count += report_check("logger_write_to_stream()", status == 1, "no source is refused");
+  failure_count += unit_test_report("logger_write_to_stream()", status == 1, "no source is refused");
   status = logger_write_to_stream(&without_text, &target);
-  failure_count += report_check("logger_write_to_stream()", status == 1, "no text is refused");
-  long size = ftell(stream);
+  failure_count += unit_test_report("logger_write_to_stream()", status == 1, "no text is refused");
+  int is_empty = unit_test_stream_holds(stream, "", 0);
   fclose(stream);
-  failure_count += report_check("logger_write_to_stream()", size == 0, "nothing is written for them");
+  failure_count += unit_test_report("logger_write_to_stream()", is_empty == 1, "nothing is written for them");
   return failure_count;
 }
 
@@ -328,9 +325,9 @@ static int test_full_disk(int mode, const char *name) {
   struct recorder recorder = {.answer = 0};
   struct logger_destination full = {logger_write_to_stream, &target, LOGGER_INFO};
   struct logger_destination second = {record_message, &recorder, LOGGER_INFO};
-  target.stream = fopen("/dev/full", "w");
+  target.stream = unit_test_open_full_disk();
   if (target.stream == NULL) {
-    return report_check(name, 0, "/dev/full is there");
+    return unit_test_report(name, 0, "/dev/full is there");
   }
   int buffer_status = setvbuf(target.stream, NULL, mode, BUFSIZ);
   int add_status = logger_add(&second);
@@ -348,10 +345,10 @@ static int test_full_disk(int mode, const char *name) {
   logger_remove(&second);
   logger_remove(&full);
   fclose(target.stream);
-  int failure_count = report_check(name, buffer_status == 0 && add_status == 0, "the destinations are added");
-  failure_count += report_check(name, lost_count == 100, "each of 100 messages counts as lost");
-  failure_count += report_check(name, recorder.message_count == 100, "the second destination gets all of them");
-  failure_count += report_check(name, wrong_count == 0, "errno is as it was before");
+  int failure_count = unit_test_report(name, buffer_status == 0 && add_status == 0, "the destinations are added");
+  failure_count += unit_test_report(name, lost_count == 100, "each of 100 messages counts as lost");
+  failure_count += unit_test_report(name, recorder.message_count == 100, "the second destination gets all of them");
+  failure_count += unit_test_report(name, wrong_count == 0, "errno is as it was before");
   return failure_count;
 }
 
@@ -367,7 +364,7 @@ static int test_old_error(void) {
   struct logger_stream target = {NULL, LOGGER_LONG, NULL};
   target.stream = fopen("/dev/null", "w");
   if (target.stream == NULL) {
-    return report_check("an old error", 0, "/dev/null is there");
+    return unit_test_report("an old error", 0, "/dev/null is there");
   }
 
   // Reading from a stream that can only write fails, and sets the mark.
@@ -375,7 +372,7 @@ static int test_old_error(void) {
   int has_error = ferror(target.stream);
   int status = logger_write_to_stream(&message, &target);
   fclose(target.stream);
-  return report_check("an old error", letter == EOF && has_error != 0 && status == 0, "a message after it isn't lost");
+  return unit_test_report("an old error", letter == EOF && has_error != 0 && status == 0, "a message after it isn't lost");
 }
 
 /** {@inheritdoc} */

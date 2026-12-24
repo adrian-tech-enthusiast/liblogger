@@ -3,8 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <threads.h>
+#include <test.h>
 #include "../include/logger.h"
-#include "report.h"
 #include "thread_unit_tests.h"
 
 /**
@@ -129,7 +129,7 @@ static int test_meeting(void) {
   int start_status = thrd_create(&first, log_one, NULL);
   if (add_status != 0 || start_status != thrd_success) {
     logger_remove(&destination);
-    return report_check("two threads", 0, "a destination and a thread");
+    return unit_test_report("two threads", 0, "a destination and a thread");
   }
   while (atomic_load(&meeting.message_count) == 0) {
     thrd_yield();
@@ -141,7 +141,7 @@ static int test_meeting(void) {
   thrd_join(first, NULL);
   int message_count = atomic_load(&meeting.message_count);
   logger_remove(&destination);
-  return report_check("two threads", message_count == 2 && lost_count == 0, "a message arrives while another thread is inside the destination");
+  return unit_test_report("two threads", message_count == 2 && lost_count == 0, "a message arrives while another thread is inside the destination");
 }
 
 /**
@@ -170,9 +170,9 @@ static int test_many_threads(void) {
   size_t lost_count = logger_lost_count() - lost_before;
   int got_count = atomic_load(&message_count);
   logger_remove(&destination);
-  int failure_count = report_check("eight threads", add_status == 0 && started_count == THREAD_COUNT, "all of them start");
-  failure_count += report_check("eight threads", got_count == THREAD_COUNT * MESSAGE_COUNT, "each of 40000 messages arrives");
-  failure_count += report_check("eight threads", lost_count == THREAD_COUNT * MESSAGE_COUNT, "each lost one is counted");
+  int failure_count = unit_test_report("eight threads", add_status == 0 && started_count == THREAD_COUNT, "all of them start");
+  failure_count += unit_test_report("eight threads", got_count == THREAD_COUNT * MESSAGE_COUNT, "each of 40000 messages arrives");
+  failure_count += unit_test_report("eight threads", lost_count == THREAD_COUNT * MESSAGE_COUNT, "each lost one is counted");
   return failure_count;
 }
 
@@ -293,7 +293,7 @@ static int test_one_file(void) {
   struct logger_destination destination = {logger_write_to_stream, &target, LOGGER_INFO};
   target.stream = tmpfile();
   if (target.stream == NULL) {
-    return report_check("eight threads", 0, "a file for their lines");
+    return unit_test_report("eight threads", 0, "a file for their lines");
   }
   int add_status = logger_add(&destination);
   int started_count = log_on_all_threads();
@@ -302,7 +302,7 @@ static int test_one_file(void) {
   int right_count = count_right_lines(target.stream);
   fclose(target.stream);
   int has_started = add_status == 0 && started_count == THREAD_COUNT;
-  return report_check("eight threads", has_started && right_count == THREAD_COUNT * LINE_COUNT, "each of 8000 lines is whole, and in its order");
+  return unit_test_report("eight threads", has_started && right_count == THREAD_COUNT * LINE_COUNT, "each of 8000 lines is whole, and in its order");
 }
 
 /**
@@ -315,9 +315,9 @@ static int test_one_file(void) {
 static int test_full_disk_on_threads(void) {
   struct logger_stream target = {NULL, LOGGER_LONG, NULL};
   struct logger_destination destination = {logger_write_to_stream, &target, LOGGER_INFO};
-  target.stream = fopen("/dev/full", "w");
+  target.stream = unit_test_open_full_disk();
   if (target.stream == NULL) {
-    return report_check("eight threads", 0, "/dev/full is there");
+    return unit_test_report("eight threads", 0, "/dev/full is there");
   }
   int buffer_status = setvbuf(target.stream, NULL, _IONBF, 0);
   int add_status = logger_add(&destination);
@@ -327,7 +327,7 @@ static int test_full_disk_on_threads(void) {
   logger_remove(&destination);
   fclose(target.stream);
   int has_started = buffer_status == 0 && add_status == 0 && started_count == THREAD_COUNT;
-  return report_check("eight threads", has_started && lost_count == THREAD_COUNT * LINE_COUNT, "each of 8000 lines that a full disk loses is counted");
+  return unit_test_report("eight threads", has_started && lost_count == THREAD_COUNT * LINE_COUNT, "each of 8000 lines that a full disk loses is counted");
 }
 
 /** {@inheritdoc} */
