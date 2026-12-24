@@ -12,10 +12,11 @@
  * - **Not in a signal handler:** a destination may write to a stream, and that
  *   isn't allowed there.
  *
- * @see RFC 5424, The Syslog Protocol (2009), section 6.2.1, for the levels:
- *   https://www.rfc-editor.org/rfc/rfc5424
- * @see PSR-3, Logger Interface, section 1.1, for the idea of one interface that
- *   all libraries share: https://www.php-fig.org/psr/psr-3/
+ * @see https://www.rfc-editor.org/rfc/rfc5424
+ *   The Syslog Protocol (2009), section 6.2.1, for the levels.
+ * @see https://www.php-fig.org/psr/psr-3/
+ *   PSR-3: Logger Interface, section 1.1, for the idea of one interface that all
+ *   libraries share.
  */
 
 #ifndef LOGGER_H
@@ -100,8 +101,9 @@ struct logger_message {
  *
  * Several threads can call it at once. The message is only there during the
  * call. When it logs something itself, or calls a library that does, that goes
- * nowhere and counts as lost: otherwise it would call itself without end. It
- * can't add or remove a destination either.
+ * nowhere: otherwise it would call itself without end. It counts as lost when a
+ * destination takes its level. The function can't add or remove a destination
+ * either.
  *
  * @param const struct logger_message *message
  *   The message.

@@ -1,8 +1,8 @@
 #include <stdlib.h>
+#include <test.h>
 #include "../include/logger.h"
 #include "destination_unit_tests.h"
 #include "recorder.h"
-#include "report.h"
 
 /**
  * One destination more than the logger takes.
@@ -24,7 +24,7 @@
  */
 static int check_add(const struct logger_destination *destination, int expected_status, const char *name) {
   int status = logger_add(destination);
-  return report_check("logger_add()", status == expected_status, name);
+  return unit_test_report("logger_add()", status == expected_status, name);
 }
 
 /**
@@ -42,7 +42,7 @@ static int check_add(const struct logger_destination *destination, int expected_
  */
 static int check_remove(const struct logger_destination *destination, int expected_status, const char *name) {
   int status = logger_remove(destination);
-  return report_check("logger_remove()", status == expected_status, name);
+  return unit_test_report("logger_remove()", status == expected_status, name);
 }
 
 /**
@@ -75,7 +75,7 @@ static int check_receivers(struct recorder *recorders, const char *expected, con
     }
     recorders[i].message_count = 0;
   }
-  return report_check("who gets a message", wrong_count == 0, name);
+  return unit_test_report("who gets a message", wrong_count == 0, name);
 }
 
 /**
@@ -157,10 +157,10 @@ static int test_failing(void) {
   logger_remove(&failing);
   logger_remove(&working);
   logger_remove(&silent);
-  int failure_count = report_check("logger_add()", add_status == 0, "three destinations");
-  failure_count += report_check("a destination that fails", third.message_count == 2, "one that comes later still gets every message");
-  failure_count += report_check("a destination that fails", lost_once == 1, "a message that one of them loses counts once");
-  failure_count += report_check("a destination that fails", lost_twice == 3, "a message that two of them lose counts twice");
+  int failure_count = unit_test_report("logger_add()", add_status == 0, "three destinations");
+  failure_count += unit_test_report("a destination that fails", third.message_count == 2, "one that comes later still gets every message");
+  failure_count += unit_test_report("a destination that fails", lost_once == 1, "a message that one of them loses counts once");
+  failure_count += unit_test_report("a destination that fails", lost_twice == 3, "a message that two of them lose counts twice");
   return failure_count;
 }
 
@@ -201,9 +201,9 @@ static int test_logging_destination(void) {
   logger_log(LOGGER_WARNING, "tests", "another text", 12);
   size_t lost_count = logger_lost_count() - lost_before;
   logger_remove(&destination);
-  int failure_count = report_check("logger_add()", add_status == 0, "a destination that logs");
-  failure_count += report_check("a destination that logs", call_count == 2, "it gets the two messages of the program, and none of its own");
-  failure_count += report_check("a destination that logs", lost_count == 2, "its own two errors count as lost, and what nobody wants doesn't");
+  int failure_count = unit_test_report("logger_add()", add_status == 0, "a destination that logs");
+  failure_count += unit_test_report("a destination that logs", call_count == 2, "it gets the two messages of the program, and none of its own");
+  failure_count += unit_test_report("a destination that logs", lost_count == 2, "its own two errors count as lost, and what nobody wants doesn't");
   return failure_count;
 }
 
@@ -280,11 +280,11 @@ static int test_changing_destination(void) {
   int add_status = logger_add(&changer.self);
   add_status += logger_add(&working);
   logger_log(LOGGER_INFO, "tests", "a text", 6);
-  int failure_count = report_check("logger_add()", add_status == 0, "a destination that changes the list, and one behind it");
-  failure_count += report_check("a destination that changes the list", changer.remove_status == 1, "it can't remove itself");
-  failure_count += report_check("a destination that changes the list", changer.add_status == 1, "it can't add another one");
-  failure_count += report_check("a destination that changes the list", next.message_count == 1, "the one behind it gets the message");
-  failure_count += report_check("a destination that changes the list", late.message_count == 0, "the other one doesn't");
+  int failure_count = unit_test_report("logger_add()", add_status == 0, "a destination that changes the list, and one behind it");
+  failure_count += unit_test_report("a destination that changes the list", changer.remove_status == 1, "it can't remove itself");
+  failure_count += unit_test_report("a destination that changes the list", changer.add_status == 1, "it can't add another one");
+  failure_count += unit_test_report("a destination that changes the list", next.message_count == 1, "the one behind it gets the message");
+  failure_count += unit_test_report("a destination that changes the list", late.message_count == 0, "the other one doesn't");
   failure_count += check_add(&changer.other, 0, "the program can add it after the message");
   failure_count += check_remove(&changer.self, 0, "the program can remove it after the message");
   logger_remove(&changer.other);

@@ -3,10 +3,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <test.h>
 #include "../include/logger.h"
 #include "log_unit_tests.h"
 #include "recorder.h"
-#include "report.h"
 
 /**
  * The number that syslog has for each level (RFC 5424, table 2).
@@ -135,7 +135,7 @@ static int test_levels(void) {
     // 60 bytes, because the number has one digit.
     char name[80];
     (void)snprintf(name, sizeof(name), "a destination down to level %d gets that level and all above", lowest);
-    failure_count += report_check("logger_log()", wrong_count == 0, name);
+    failure_count += unit_test_report("logger_log()", wrong_count == 0, name);
   }
   return failure_count;
 }
@@ -161,11 +161,11 @@ static int test_wrong_calls(const struct recorder *recorder) {
     if (recorder != NULL) {
       message_count = recorder->message_count;
     }
-    failure_count += report_check("a wrong call is lost", lost_count == 1 && message_count == 0, test->name);
+    failure_count += unit_test_report("a wrong call is lost", lost_count == 1 && message_count == 0, test->name);
   }
   int is_below_on = logger_is_on((enum logger_level)-1);
   int is_above_on = logger_is_on((enum logger_level)8);
-  failure_count += report_check("logger_is_on()", is_below_on == 0 && is_above_on == 0, "nobody listens to a level that isn't one");
+  failure_count += unit_test_report("logger_is_on()", is_below_on == 0 && is_above_on == 0, "nobody listens to a level that isn't one");
   return failure_count;
 }
 
@@ -187,7 +187,7 @@ static int test_lengths(const struct recorder *recorder) {
     int source_difference = strcmp(recorder->last.source, "tests");
     int text_difference = strcmp(recorder->text, test->text);
     int is_cut_off_right = recorder->last.is_cut_off == test->is_cut_off;
-    failure_count += report_check("the length", source_difference == 0 && text_difference == 0 && is_cut_off_right, test->name);
+    failure_count += unit_test_report("the length", source_difference == 0 && text_difference == 0 && is_cut_off_right, test->name);
   }
   return failure_count;
 }
@@ -205,14 +205,14 @@ static int test_lengths(const struct recorder *recorder) {
 static int test_failed_text(const struct recorder *recorder) {
   char *text = malloc(3);
   if (text == NULL) {
-    return report_check("a negative length", 0, "a block for a text");
+    return unit_test_report("a negative length", 0, "a block for a text");
   }
   memset(text, 'x', 3);
   logger_log(LOGGER_NOTICE, "tests", text, -1);
   int difference = strcmp(recorder->text, "(this message could not be written)");
   int is_cut_off = recorder->last.is_cut_off;
   free(text);
-  return report_check("a negative length", difference == 0 && is_cut_off == 0, "the message says so, and nobody reads the text");
+  return unit_test_report("a negative length", difference == 0 && is_cut_off == 0, "the message says so, and nobody reads the text");
 }
 
 /**
@@ -226,7 +226,7 @@ static int test_error_number(void) {
   logger_log(LOGGER_NOTICE, "tests", "a text", 6);
   int error_number = errno;
   errno = 0;
-  return report_check("logger_log()", error_number == EACCES, "errno is as it was before");
+  return unit_test_report("logger_log()", error_number == EACCES, "errno is as it was before");
 }
 
 /** {@inheritdoc} */
