@@ -42,12 +42,12 @@ You need a C compiler that has the atomics of C11, such as `gcc` or `clang`.
 
 The newest version is on the
 [releases page](https://github.com/adrian-tech-enthusiast/liblogger/releases). These commands install
-version 1.0.0:
+version 1.0.1:
 
 1. Download the library and its header:
 
    ```bash
-   VERSION=v1.0.0
+   VERSION=v1.0.1
    sudo curl -fL https://github.com/adrian-tech-enthusiast/liblogger/releases/download/$VERSION/liblogger.so -o /usr/local/lib/liblogger.so
    sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/liblogger/$VERSION/include/logger.h -o /usr/local/include/logger.h
    ```
