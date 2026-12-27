@@ -64,7 +64,7 @@ static int logger_stream_write(const struct logger_message *message, void *conte
     return 1;
   }
   struct logger_line line;
-  logger_line_build(&line, message, stream->form, stream->write_time);
+  logger_internal_build_line(&line, message, stream->form, stream->write_time);
   return line_write(&line, stream->stream);
 }
 

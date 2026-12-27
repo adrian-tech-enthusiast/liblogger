@@ -94,7 +94,7 @@ int logger_recorder_start(struct logger_recorder *recorder);
  *   The lines in their order, each with its line feed. "" when there was no message.
  *   It is valid until the next message, take or start.
  */
-const char *logger_recorder_take(struct logger_recorder *recorder);
+const char* logger_recorder_take(struct logger_recorder *recorder);
 
 /**
  * Stop, and leave the recorder to the program. Messages that nobody took are gone, so

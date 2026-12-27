@@ -256,7 +256,7 @@ static void line_add_cut_mark(struct logger_line *line) {
 }
 
 /** {@inheritdoc} */
-void logger_line_build(struct logger_line *line, const struct logger_message *message, enum logger_form form, logger_time_function write_time) {
+void logger_internal_build_line(struct logger_line *line, const struct logger_message *message, enum logger_form form, logger_time_function write_time) {
   line->length = 0;
   line->is_cut_off = message->is_cut_off;
   if (form == LOGGER_LONG) {

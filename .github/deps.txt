@@ -1,2 +1,2 @@
 # The libraries this one needs, in dependency order: name, tag, and public or private.
-libtest v1.5.0 public tests
+libtest v2.1.0 public tests

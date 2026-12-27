@@ -210,7 +210,7 @@ static size_t find_destination(const struct logger_destination *destination) {
 }
 
 /** {@inheritdoc} */
-int logger_has_destination(const struct logger_destination *destination) {
+int logger_internal_has_destination(const struct logger_destination *destination) {
   size_t index = find_destination(destination);
   return index < destination_count;
 }
@@ -225,7 +225,7 @@ int logger_add_destination(const struct logger_destination *destination) {
   if (is_inside_destination != 0) {
     return 1;
   }
-  if (logger_has_destination(destination) || destination_count == LOGGER_DESTINATION_LIMIT) {
+  if (logger_internal_has_destination(destination) || destination_count == LOGGER_DESTINATION_LIMIT) {
     return 1;
   }
   destinations[destination_count] = destination;

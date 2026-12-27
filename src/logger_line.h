@@ -46,6 +46,6 @@ struct logger_line {
  * @param logger_time_function write_time
  *   Writes the time for the long form, or NULL for a line without one.
  */
-void logger_line_build(struct logger_line *line, const struct logger_message *message, enum logger_form form, logger_time_function write_time);
+void logger_internal_build_line(struct logger_line *line, const struct logger_message *message, enum logger_form form, logger_time_function write_time);
 
 #endif // LOGGER_LINE_H

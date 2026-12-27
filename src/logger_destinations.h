@@ -16,6 +16,6 @@
  * @return int
  *   1 when it is; otherwise 0.
  */
-int logger_has_destination(const struct logger_destination *destination);
+int logger_internal_has_destination(const struct logger_destination *destination);
 
 #endif // LOGGER_DESTINATIONS_H

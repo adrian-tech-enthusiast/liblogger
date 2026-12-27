@@ -153,7 +153,7 @@ static int check_line(struct logger_stream target, const struct logger_message *
   size_t expected_length = strlen(expected);
   int is_same = unit_test_stream_holds(target.stream, expected, expected_length);
   int close_status = fclose(target.stream);
-  return unit_test_report("a line of a stream", status == 0 && is_same == 1 && close_status == 0, name);
+  return unit_test_report("a line of a stream", status == 0 && is_same != 0 && close_status == 0, name);
 }
 
 /**

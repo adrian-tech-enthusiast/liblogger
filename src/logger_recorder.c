@@ -57,7 +57,7 @@ static int logger_recorder_has_room(const struct logger_recorder *recorder, cons
 static int logger_recorder_keep(const struct logger_message *message, void *context) {
   struct logger_recorder *recorder = context;
   struct logger_line line;
-  logger_line_build(&line, message, LOGGER_LONG, NULL);
+  logger_internal_build_line(&line, message, LOGGER_LONG, NULL);
   if (!logger_recorder_has_room(recorder, &line)) {
     recorder->missing_count++;
     return 1;
@@ -71,7 +71,7 @@ static int logger_recorder_keep(const struct logger_message *message, void *cont
 int logger_recorder_start(struct logger_recorder *recorder) {
   // The lines of one that is running stay. A new one has no value yet that could be
   // asked, so only the list of destinations knows it.
-  if (recorder == NULL || logger_has_destination(&recorder->destination)) {
+  if (recorder == NULL || logger_internal_has_destination(&recorder->destination)) {
     return 1;
   }
   logger_recorder_clear(recorder);
@@ -97,8 +97,8 @@ static void logger_recorder_end_text(struct logger_recorder *recorder) {
 }
 
 /** {@inheritdoc} */
-const char *logger_recorder_take(struct logger_recorder *recorder) {
-  if (recorder == NULL || !logger_has_destination(&recorder->destination)) {
+const char* logger_recorder_take(struct logger_recorder *recorder) {
+  if (recorder == NULL || !logger_internal_has_destination(&recorder->destination)) {
     return "(the recorder isn't running)\n";
   }
   logger_recorder_end_text(recorder);
