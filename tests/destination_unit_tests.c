@@ -1,13 +1,15 @@
 /**
  * @file destination_unit_tests.c
- * @brief The tests of the list of destinations, and of destinations that fail, log or change the list.
+ * @brief The tests of the list of destinations, and of destinations that fail, log or
+ *   change the list.
  */
 
 #include <stdlib.h>
+#include <string.h>
 #include <test.h>
 #include "../include/logger.h"
 #include "destination_unit_tests.h"
-#include "recorder.h"
+#include "receiver.h"
 
 /**
  * One destination more than the logger takes.
@@ -15,72 +17,48 @@
 #define DESTINATION_COUNT (LOGGER_DESTINATION_LIMIT + 1)
 
 /**
- * Check what logger_add_destination() gives for a destination.
- *
- * @param const struct logger_destination *destination
- *   The destination, or NULL.
- * @param int expected_status
- *   0 when it has to be added, or 1 when it has to be refused.
- * @param const char *name
- *   What is checked.
- *
- * @return int
- *   0 when it was so; otherwise 1.
+ * The letters of the destinations that got the last message, in their order.
  */
-static int check_add(const struct logger_destination *destination, int expected_status, const char *name) {
-  int status = logger_add_destination(destination);
-  return unit_test_report("logger_add_destination()", status == expected_status, name);
-}
+static char received_by[2 * DESTINATION_COUNT] = "";
 
 /**
- * Check what logger_remove_destination() gives for a destination.
+ * Take a message, and write a letter down for it.
  *
- * @param const struct logger_destination *destination
- *   The destination, or NULL.
- * @param int expected_status
- *   0 when it has to be removed, or 1 when it isn't there.
- * @param const char *name
- *   What is checked.
+ * @param const struct logger_message *message
+ *   Not used.
+ * @param void *context
+ *   The letter of the destination.
  *
  * @return int
- *   0 when it was so; otherwise 1.
+ *   0, or 1 when there is no room for the letter.
  */
-static int check_remove(const struct logger_destination *destination, int expected_status, const char *name) {
-  int status = logger_remove_destination(destination);
-  return unit_test_report("logger_remove_destination()", status == expected_status, name);
-}
-
-/**
- * Log one message, and check which recorders get it, and in which order.
- *
- * @param struct recorder *recorders
- *   DESTINATION_COUNT recorders.
- * @param const char *expected
- *   One letter for each: 'x' when it has to get the message, '-' when not.
- * @param const char *name
- *   What is checked.
- *
- * @return int
- *   0 when it was so; otherwise 1.
- */
-static int check_receivers(struct recorder *recorders, const char *expected, const char *name) {
-  logger_log(LOGGER_ERROR, "tests", "a text");
-  int wrong_count = 0;
-  int last_turn = 0;
-  for (int i = 0; i < DESTINATION_COUNT; i++) {
-    int is_expected = expected[i] == 'x';
-    if (recorders[i].message_count != is_expected) {
-      wrong_count++;
-    }
-    if (is_expected == 1 && recorders[i].turn <= last_turn) {
-      wrong_count++;
-    }
-    if (is_expected == 1) {
-      last_turn = recorders[i].turn;
-    }
-    recorders[i].message_count = 0;
+static int write_letter(const struct logger_message *message, void *context) {
+  (void)message;
+  const char *letter = context;
+  size_t length = strlen(received_by);
+  if (length + 1 == sizeof(received_by)) {
+    return 1;
   }
-  return unit_test_report("who gets a message", wrong_count == 0, name);
+  received_by[length] = *letter;
+  received_by[length + 1] = '\0';
+  return 0;
+}
+
+/**
+ * Log one message, and check which destinations get it, and in which order.
+ *
+ * @param const char *expected
+ *   Their letters.
+ * @param const char *name
+ *   What is checked.
+ *
+ * @return int
+ *   0 when it is right; otherwise 1.
+ */
+static int check_receivers(const char *expected, const char *name) {
+  received_by[0] = '\0';
+  logger_log(LOGGER_ERROR, "tests", "a text");
+  return unit_test_text(name, received_by, expected);
 }
 
 /**
@@ -90,10 +68,10 @@ static int check_receivers(struct recorder *recorders, const char *expected, con
  *   The number of tests that failed.
  */
 static int test_refused(void) {
-  struct recorder recorder = {.answer = 0};
-  struct logger_destination without_function = {NULL, &recorder, LOGGER_DEBUG};
-  struct logger_destination below = {record_message, &recorder, (enum logger_level)-1};
-  struct logger_destination above = {record_message, &recorder, (enum logger_level)8};
+  struct receiver receiver = {.answer = 0};
+  struct logger_destination without_function = {NULL, &receiver, LOGGER_DEBUG};
+  struct logger_destination below = receiver_destination(&receiver, (enum logger_level)-1);
+  struct logger_destination above = receiver_destination(&receiver, (enum logger_level)8);
   int failure_count = check_add(NULL, 1, "NULL is refused");
   failure_count += check_add(&without_function, 1, "a destination without a function is refused");
   failure_count += check_add(&below, 1, "a level below the first one is refused");
@@ -104,38 +82,79 @@ static int test_refused(void) {
 }
 
 /**
- * Fill the logger with destinations, and take some out.
+ * Fill the list, from its first place to its last one.
+ *
+ * @param const struct logger_destination *destinations
+ *   The destinations a to i. None is in the list.
  *
  * @return int
  *   The number of tests that failed.
  */
-static int test_many(void) {
-  struct recorder recorders[DESTINATION_COUNT] = {{.answer = 0}};
-  struct logger_destination destinations[DESTINATION_COUNT];
+static int check_full_list(const struct logger_destination *destinations) {
   int failure_count = 0;
-  for (int i = 0; i < DESTINATION_COUNT; i++) {
-    struct logger_destination destination = {record_message, &recorders[i], LOGGER_DEBUG};
-    destinations[i] = destination;
-  }
   for (int i = 0; i < LOGGER_DESTINATION_LIMIT - 1; i++) {
     failure_count += check_add(&destinations[i], 0, "a new one is added");
   }
   failure_count += check_add(&destinations[2], 1, "one that is there already is refused");
   failure_count += check_add(&destinations[7], 0, "the eighth one is added");
   failure_count += check_add(&destinations[8], 1, "a ninth one is refused");
-  failure_count += check_receivers(recorders, "xxxxxxxx-", "all eight, in the order in which they were added");
-  failure_count += check_remove(&destinations[0], 0, "the first one is removed");
+  return failure_count + check_receivers("abcdefgh", "all eight, in the order in which they were added");
+}
+
+/**
+ * Take the first one, one in the middle and the last one out of the full list, and
+ * add the ninth.
+ *
+ * @param const struct logger_destination *destinations
+ *   The destinations a to i. All but i are in the list.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int check_gaps(const struct logger_destination *destinations) {
+  int failure_count = check_remove(&destinations[0], 0, "the first one is removed");
   failure_count += check_remove(&destinations[3], 0, "one in the middle is removed");
   failure_count += check_remove(&destinations[7], 0, "the last one is removed");
   failure_count += check_remove(&destinations[3], 1, "one that was removed isn't there");
-  failure_count += check_receivers(recorders, "-xx-xxx--", "the five that are left, in their order");
+  failure_count += check_receivers("bcefg", "the five that are left, in their order");
   failure_count += check_add(&destinations[8], 0, "there is room for a new one");
-  failure_count += check_receivers(recorders, "-xx-xxx-x", "the new one is the last");
-  for (int i = 0; i < DESTINATION_COUNT; i++) {
-    logger_remove_destination(&destinations[i]);
+  return failure_count + check_receivers("bcefgi", "the new one is the last");
+}
+
+/**
+ * Empty the list.
+ *
+ * @param const struct logger_destination *destinations
+ *   The destinations a to i. b, c, e, f, g and i are in the list.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int check_empty_list(const struct logger_destination *destinations) {
+  static const size_t places[] = {1, 2, 4, 5, 6, 8};
+  int failure_count = 0;
+  for (size_t i = 0; i < sizeof(places) / sizeof(places[0]); i++) {
+    failure_count += check_remove(&destinations[places[i]], 0, "one of those that are left is removed");
   }
-  failure_count += check_receivers(recorders, "---------", "nobody, after all were removed");
-  return failure_count;
+  return failure_count + check_receivers("", "nobody, after all were removed");
+}
+
+/**
+ * Fill the list with destinations, take some out, and then all.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_many(void) {
+  char letters[] = "abcdefghi";
+  struct logger_destination destinations[DESTINATION_COUNT];
+  for (int i = 0; i < DESTINATION_COUNT; i++) {
+    struct logger_destination destination = {write_letter, &letters[i], LOGGER_DEBUG};
+    destinations[i] = destination;
+  }
+  int failure_count = check_full_list(destinations);
+  failure_count += check_gaps(destinations);
+  return failure_count + check_empty_list(destinations);
 }
 
 /**
@@ -145,28 +164,76 @@ static int test_many(void) {
  *   The number of tests that failed.
  */
 static int test_failing(void) {
-  struct recorder first = {.answer = 1};
-  struct recorder second = {.answer = 1};
-  struct recorder third = {.answer = 0};
-  struct logger_destination failing = {record_message, &first, LOGGER_DEBUG};
-  struct logger_destination silent = {record_message, &second, LOGGER_ERROR};
-  struct logger_destination working = {record_message, &third, LOGGER_DEBUG};
-  int add_status = logger_add_destination(&failing);
-  add_status += logger_add_destination(&silent);
-  add_status += logger_add_destination(&working);
-  size_t lost_before = logger_lost_count();
-  logger_log(LOGGER_WARNING, "tests", "a text");
-  size_t lost_once = logger_lost_count() - lost_before;
-  logger_log(LOGGER_ERROR, "tests", "a text");
-  size_t lost_twice = logger_lost_count() - lost_before;
-  logger_remove_destination(&failing);
-  logger_remove_destination(&working);
-  logger_remove_destination(&silent);
-  int failure_count = unit_test_report("logger_add_destination()", add_status == 0, "three destinations");
-  failure_count += unit_test_report("a destination that fails", third.message_count == 2, "one that comes later still gets every message");
+  struct receiver receivers[] = {{.answer = 1}, {.answer = 1}, {.answer = 0}};
+  struct logger_destination failing = receiver_destination(&receivers[0], LOGGER_DEBUG);
+  struct logger_destination silent = receiver_destination(&receivers[1], LOGGER_ERROR);
+  struct logger_destination working = receiver_destination(&receivers[2], LOGGER_DEBUG);
+  int failure_count = check_add(&failing, 0, "one that fails");
+  failure_count += check_add(&silent, 0, "one that fails, and takes only errors");
+  failure_count += check_add(&working, 0, "one that works");
+  size_t lost_once = count_lost(LOGGER_WARNING);
+  size_t lost_twice = count_lost(LOGGER_ERROR);
   failure_count += unit_test_report("a destination that fails", lost_once == 1, "a message that one of them loses counts once");
-  failure_count += unit_test_report("a destination that fails", lost_twice == 3, "a message that two of them lose counts twice");
-  return failure_count;
+  failure_count += unit_test_report("a destination that fails", lost_twice == 2, "a message that two of them lose counts twice");
+  failure_count += unit_test_report("a destination that fails", receivers[2].message_count == 2, "one that comes later still gets every message");
+  failure_count += check_remove(&failing, 0, "the one that fails");
+  failure_count += check_remove(&silent, 0, "the one for errors");
+  return failure_count + check_remove(&working, 0, "the one that works");
+}
+
+/**
+ * An answer of a destination, and whether its message counts as lost.
+ */
+struct answer_case {
+
+  /**
+   * The answer.
+   *
+   * @var int answer.
+   */
+  int answer;
+
+  /**
+   * How many messages are lost.
+   *
+   * @var size_t lost_count.
+   */
+  size_t lost_count;
+
+  /**
+   * What the case is.
+   *
+   * @var const char *name.
+   */
+  const char *name;
+};
+
+/**
+ * The answers: every one but 0 says that the message is lost, as the status of a system
+ * call does with -1.
+ */
+static const struct answer_case answer_cases[] = {
+  {0, 0, "with the answer 0, nothing is lost"},
+  {1, 1, "with the answer 1, the message is lost"},
+  {-1, 1, "with the answer -1, the message is lost"},
+};
+
+/**
+ * Let a destination give each of the answers.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_answers(void) {
+  struct receiver receiver = {.answer = 0};
+  struct logger_destination destination = receiver_destination(&receiver, LOGGER_DEBUG);
+  int failure_count = check_add(&destination, 0, "the one that answers");
+  for (size_t i = 0; i < sizeof(answer_cases) / sizeof(answer_cases[0]); i++) {
+    receiver.answer = answer_cases[i].answer;
+    size_t lost_count = count_lost(LOGGER_WARNING);
+    failure_count += unit_test_report("logger_lost_count()", lost_count == answer_cases[i].lost_count, answer_cases[i].name);
+  }
+  return failure_count + check_remove(&destination, 0, "the one that answers");
 }
 
 /**
@@ -176,7 +243,7 @@ static int test_failing(void) {
  * @param const struct logger_message *message
  *   Not used.
  * @param void *context
- *   How often the function was called, an int.
+ *   The number of calls, an int.
  *
  * @return int
  *   0.
@@ -199,17 +266,17 @@ static int log_again(const struct logger_message *message, void *context) {
  */
 static int test_logging_destination(void) {
   int call_count = 0;
-  struct logger_destination destination = {log_again, &call_count, LOGGER_WARNING};
-  int add_status = logger_add_destination(&destination);
-  size_t lost_before = logger_lost_count();
-  logger_log(LOGGER_WARNING, "tests", "a text");
-  logger_log(LOGGER_WARNING, "tests", "another text");
-  size_t lost_count = logger_lost_count() - lost_before;
-  logger_remove_destination(&destination);
-  int failure_count = unit_test_report("logger_add_destination()", add_status == 0, "a destination that logs");
-  failure_count += unit_test_report("a destination that logs", call_count == 2, "it gets the two messages of the program, and none of its own");
-  failure_count += unit_test_report("a destination that logs", lost_count == 2, "its own two errors count as lost, and what nobody wants doesn't");
-  return failure_count;
+  struct receiver receiver = {.answer = 0};
+  struct logger_destination logging = {log_again, &call_count, LOGGER_WARNING};
+  struct logger_destination second = receiver_destination(&receiver, LOGGER_WARNING);
+  int failure_count = check_add(&logging, 0, "a destination that logs");
+  failure_count += check_add(&second, 0, "a second one behind it");
+  size_t lost_count = count_lost(LOGGER_WARNING);
+  lost_count += count_lost(LOGGER_WARNING);
+  failure_count += unit_test_report("a destination that logs", call_count == 2 && receiver.message_count == 2, "both get the two messages of the program, and none of its own");
+  failure_count += unit_test_report("a destination that logs", lost_count == 2, "each of its own two errors counts once, and what nobody wants doesn't");
+  failure_count += check_remove(&logging, 0, "the destination that logs");
+  return failure_count + check_remove(&second, 0, "the second one behind it");
 }
 
 /**
@@ -266,6 +333,27 @@ static int change_list(const struct logger_message *message, void *context) {
 }
 
 /**
+ * Log a message while a changer and a receiver behind it are in the list.
+ *
+ * @param const struct list_changer *changer
+ *   The changer.
+ * @param const struct receiver *next
+ *   The receiver behind it.
+ * @param const struct receiver *late
+ *   The receiver that the changer wants to add.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int check_unchanged_list(const struct list_changer *changer, const struct receiver *next, const struct receiver *late) {
+  logger_log(LOGGER_INFO, "tests", "a text");
+  int failure_count = unit_test_report("a destination that changes the list", changer->remove_status == 1, "it can't remove itself");
+  failure_count += unit_test_report("a destination that changes the list", changer->add_status == 1, "it can't add another one");
+  failure_count += unit_test_report("a destination that changes the list", next->message_count == 1, "the one behind it gets the message");
+  return failure_count + unit_test_report("a destination that changes the list", late->message_count == 0, "the other one doesn't");
+}
+
+/**
  * Let a destination remove itself and add another one. If it could, the next one
  * would miss the message, and nothing would count it.
  *
@@ -273,28 +361,20 @@ static int change_list(const struct logger_message *message, void *context) {
  *   The number of tests that failed.
  */
 static int test_changing_destination(void) {
-  struct recorder next = {.answer = 0};
-  struct recorder late = {.answer = 0};
-  struct list_changer changer = {
-    .self = {change_list, &changer, LOGGER_DEBUG},
-    .other = {record_message, &late, LOGGER_DEBUG},
-    .remove_status = 0,
-    .add_status = 0,
-  };
-  struct logger_destination working = {record_message, &next, LOGGER_DEBUG};
-  int add_status = logger_add_destination(&changer.self);
-  add_status += logger_add_destination(&working);
-  logger_log(LOGGER_INFO, "tests", "a text");
-  int failure_count = unit_test_report("logger_add_destination()", add_status == 0, "a destination that changes the list, and one behind it");
-  failure_count += unit_test_report("a destination that changes the list", changer.remove_status == 1, "it can't remove itself");
-  failure_count += unit_test_report("a destination that changes the list", changer.add_status == 1, "it can't add another one");
-  failure_count += unit_test_report("a destination that changes the list", next.message_count == 1, "the one behind it gets the message");
-  failure_count += unit_test_report("a destination that changes the list", late.message_count == 0, "the other one doesn't");
+  struct receiver next = {.answer = 0};
+  struct receiver late = {.answer = 0};
+  struct list_changer changer = {.remove_status = 0, .add_status = 0};
+  struct logger_destination self = {change_list, &changer, LOGGER_DEBUG};
+  changer.self = self;
+  changer.other = receiver_destination(&late, LOGGER_DEBUG);
+  struct logger_destination working = receiver_destination(&next, LOGGER_DEBUG);
+  int failure_count = check_add(&changer.self, 0, "a destination that changes the list");
+  failure_count += check_add(&working, 0, "one behind it");
+  failure_count += check_unchanged_list(&changer, &next, &late);
   failure_count += check_add(&changer.other, 0, "the program can add it after the message");
   failure_count += check_remove(&changer.self, 0, "the program can remove it after the message");
-  logger_remove_destination(&changer.other);
-  logger_remove_destination(&working);
-  return failure_count;
+  failure_count += check_remove(&changer.other, 0, "the one that was added late");
+  return failure_count + check_remove(&working, 0, "the one behind it");
 }
 
 /** {@inheritdoc} */
@@ -302,10 +382,8 @@ int run_destination_unit_tests(void) {
   int failure_count = test_refused();
   failure_count += test_many();
   failure_count += test_failing();
+  failure_count += test_answers();
   failure_count += test_logging_destination();
   failure_count += test_changing_destination();
-  if (failure_count > 0) {
-    return EXIT_FAILURE;
-  }
-  return EXIT_SUCCESS;
+  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

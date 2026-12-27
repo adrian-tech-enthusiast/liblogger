@@ -9,7 +9,7 @@
  * Test messages of several threads at once.
  *
  * @return int
- *   EXIT_SUCCESS when every test passes; otherwise EXIT_FAILURE.
+ *   EXIT_SUCCESS when every test passed; otherwise EXIT_FAILURE.
  */
 int run_thread_unit_tests(void);
 
