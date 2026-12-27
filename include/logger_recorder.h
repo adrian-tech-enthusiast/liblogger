@@ -12,7 +12,8 @@
  *
  * Every message is a line, as LOGGER_LONG writes it without a time. So one comparison
  * looks at the level, the source and the text, and whether there was exactly one
- * message. Nothing is allocated.
+ * message. A control character inside a text is a space there, so "one\ntwo" and
+ * "one two" give the same line. Nothing is allocated.
  *
  * While a recorder runs, only one thread may log.
  */
@@ -96,13 +97,15 @@ int logger_recorder_start(struct logger_recorder *recorder);
 const char *logger_recorder_take(struct logger_recorder *recorder);
 
 /**
- * Stop, and leave the recorder to the program.
+ * Stop, and leave the recorder to the program. Messages that nobody took are gone, so
+ * take them first.
  *
  * @param struct logger_recorder *recorder
  *   The recorder.
  *
  * @return int
- *   0 when it is stopped. 1 when it is NULL, or didn't run.
+ *   0 when it is stopped. 1 when it is NULL, or didn't run, or when the function of a
+ *   destination asks for it: the recorder goes on then.
  */
 int logger_recorder_stop(struct logger_recorder *recorder);
 
