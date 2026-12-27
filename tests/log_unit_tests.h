@@ -1,3 +1,7 @@
+/**
+ * @file log_unit_tests.h
+ * @brief The tests of a message on its way.
+ */
 #ifndef LOG_UNIT_TESTS_H
 #define LOG_UNIT_TESTS_H
 

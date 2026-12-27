@@ -18,6 +18,8 @@ its libraries. It is silent until the program names a destination. The levels ar
 - **Two forms of a line:** `Warning: ...` for a screen, and one with the time and the source for a file.
 - **A log call never fails for its caller,** and `errno` stays as it was. What gets lost is counted.
 - **A text that was cut off says so,** and nobody has to check it: you hand over what `snprintf()` gave.
+  The cut stands before a whole letter of UTF-8.
+- **A recorder for your tests:** it keeps the messages as text, so one comparison shows what a program said.
 - **Any thread may log.** One line is one write, so the lines of two threads never mix.
 - **No dependencies:** plain C11 and its standard library. It allocates nothing.
 
@@ -27,6 +29,7 @@ its libraries. It is silent until the program names a destination. The levels ar
 |---|---|---|
 | [RFC 5424, The Syslog Protocol](https://www.rfc-editor.org/rfc/rfc5424) (IETF, 2009, standards track), section 6.2.1, table 2 | the eight levels with their numbers, from 0 for an emergency to 7 for debug | `enum logger_level` |
 | [PSR-3, Logger Interface](https://www.php-fig.org/psr/psr-3/) (PHP-FIG), section 1.1 | the idea of one interface through which every library of a program logs, and of one function that takes the level first | `logger_log()` |
+| [RFC 3629, UTF-8](https://www.rfc-editor.org/rfc/rfc3629) (IETF, 2003, standard 63), section 3, for the letters of ISO 10646 | how many bytes a letter has, so that a line never ends in the middle of one | `logger_stream_destination()` |
 
 - **Only the levels are from RFC 5424,** which calls them severities, and level 6 "Informational". The
   library doesn't write the message format of syslog, and it sends nothing to a syslog server.
@@ -44,12 +47,13 @@ The newest version is on the
 [releases page](https://github.com/adrian-tech-enthusiast/liblogger/releases). These commands install
 version 1.0.1:
 
-1. Download the library and its header:
+1. Download the library and its two headers:
 
    ```bash
    VERSION=v1.0.1
    sudo curl -fL https://github.com/adrian-tech-enthusiast/liblogger/releases/download/$VERSION/liblogger.so -o /usr/local/lib/liblogger.so
    sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/liblogger/$VERSION/include/logger.h -o /usr/local/include/logger.h
+   sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/liblogger/$VERSION/include/logger_recorder.h -o /usr/local/include/logger_recorder.h
    ```
 
 2. Tell the system where it is. The second command prints the path when it is found:
@@ -75,21 +79,21 @@ the folder in `PREFIX`.
 int main(void) {
   // Warnings, errors and everything above, in the short form.
   struct logger_stream stream = {stderr, LOGGER_SHORT, NULL};
-  struct logger_destination screen = {logger_write_to_stream, &stream, LOGGER_WARNING};
-  if (logger_add(&screen) != 0) {
+  struct logger_destination screen = logger_stream_destination(&stream, LOGGER_WARNING);
+  if (logger_add_destination(&screen) != 0) {
     fprintf(stderr, "Error: the destination was refused.\n");
     return EXIT_FAILURE;
   }
 
   char text[100];
   int length = snprintf(text, sizeof(text), "only %d of %d runs finished.", 180, 200);
-  logger_log(LOGGER_WARNING, "calibrate", text, length);
+  logger_log_formatted(LOGGER_WARNING, "calibrate", text, length);
 
-  // A text that is finished already has the length 0. Nobody listens to this one.
-  logger_log(LOGGER_DEBUG, "calibrate", "the last run is over.", 0);
+  // A text that is finished already. Nobody listens to this one.
+  logger_log(LOGGER_DEBUG, "calibrate", "the last run is over.");
 
-  logger_remove(&screen);
-  return EXIT_SUCCESS;
+  int status = logger_remove_destination(&screen);
+  return (status == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 ```
 
@@ -138,20 +142,20 @@ int main(void) {
     return EXIT_FAILURE;
   }
   struct logger_stream stream = {log, LOGGER_LONG, write_time};
-  struct logger_destination file = {logger_write_to_stream, &stream, LOGGER_DEBUG};
-  if (logger_add(&file) != 0) {
+  struct logger_destination file = logger_stream_destination(&stream, LOGGER_DEBUG);
+  if (logger_add_destination(&file) != 0) {
     fprintf(stderr, "Error: the destination was refused.\n");
     fclose(log);
     return EXIT_FAILURE;
   }
 
-  logger_log(LOGGER_INFO, "calibrate", "200 runs start.", 0);
-  logger_log(LOGGER_WARNING, "calibrate", "only 180 of 200 runs finished.", 0);
+  logger_log(LOGGER_INFO, "calibrate", "200 runs start.");
+  logger_log(LOGGER_WARNING, "calibrate", "only 180 of 200 runs finished.");
 
   // First the destination, then its file.
-  logger_remove(&file);
-  fclose(log);
-  if (logger_lost_count() > 0) {
+  int remove_status = logger_remove_destination(&file);
+  int close_status = fclose(log);
+  if (remove_status != 0 || close_status != 0 || logger_lost_count() > 0) {
     fprintf(stderr, "Warning: program.log is not complete.\n");
   }
   return EXIT_SUCCESS;
@@ -185,17 +189,17 @@ static int count_message(const struct logger_message *message, void *context) {
 int main(void) {
   int warning_count = 0;
   struct logger_destination counter = {count_message, &warning_count, LOGGER_WARNING};
-  if (logger_add(&counter) != 0) {
+  if (logger_add_destination(&counter) != 0) {
     fprintf(stderr, "Error: the destination was refused.\n");
     return EXIT_FAILURE;
   }
 
-  logger_log(LOGGER_INFO, "calibrate", "200 runs start.", 0);
-  logger_log(LOGGER_WARNING, "calibrate", "only 180 of 200 runs finished.", 0);
-  logger_remove(&counter);
+  logger_log(LOGGER_INFO, "calibrate", "200 runs start.");
+  logger_log(LOGGER_WARNING, "calibrate", "only 180 of 200 runs finished.");
+  int status = logger_remove_destination(&counter);
 
   printf("%d warning.\n", warning_count);
-  return EXIT_SUCCESS;
+  return (status == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 ```
 
@@ -204,6 +208,58 @@ It prints:
 ```
 1 warning.
 ```
+
+### Example: test what a program says
+
+A recorder is a destination that keeps every message as a line of text. So a test compares one text, and
+sees the level, the source, the words, and whether there was a second message.
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <logger.h>
+#include <logger_recorder.h>
+
+// The function that is tested.
+static int set_rate(double rate) {
+  if (!(rate >= 0.0)) {
+    logger_log(LOGGER_ERROR, "settings", "the rate is below 0.");
+    return 1;
+  }
+  return 0;
+}
+
+int main(void) {
+  struct logger_recorder recorder;
+  if (logger_recorder_start(&recorder) != 0) {
+    fprintf(stderr, "Error: the recorder was refused.\n");
+    return EXIT_FAILURE;
+  }
+
+  int refused_status = set_rate(-1.0);
+  int says_why = strcmp(logger_recorder_take(&recorder), "ERROR settings: the rate is below 0.\n") == 0;
+  int right_status = set_rate(0.5);
+  int is_silent = strcmp(logger_recorder_take(&recorder), "") == 0;
+  int stop_status = logger_recorder_stop(&recorder);
+
+  if (refused_status != 1 || says_why == 0 || right_status != 0 || is_silent == 0 || stop_status != 0) {
+    printf("A check failed.\n");
+    return EXIT_FAILURE;
+  }
+  printf("Every check passed.\n");
+  return EXIT_SUCCESS;
+}
+```
+
+It prints:
+
+```
+Every check passed.
+```
+
+A recorder that doesn't run, or that has no more room, says so in its text. So it never looks silent by
+mistake.
 
 ### The levels
 
@@ -223,7 +279,8 @@ A smaller number is more important.
 ### Good to know
 
 - **A destination stays yours.** The logger keeps its address, so it has to stay as it is until
-  `logger_remove()`. Add and remove destinations while only one thread runs.
+  `logger_remove_destination()`. The same is true for its `struct logger_stream`. Add and remove
+  destinations while only one thread runs.
 - **Your function** can be called by several threads at once. It returns 0, or 1 when the message is
   lost. What it logs itself goes nowhere, because it would call itself without end. It counts as lost
   when a destination takes its level. Your function can't add or remove a destination.
@@ -234,8 +291,9 @@ A smaller number is more important.
   When several threads write to a stream with a buffer, and the disk is full, many of the lost ones can
   be missing in the count. Without a buffer it is exact: `stderr` has none, and `setvbuf()` takes it from
   a file, as in the example above. That costs no time, because each line is flushed anyway.
-- **A message is one line of a stream.** Each control character in it becomes a space, and a line of more
-  than 1,024 bytes ends with ` [cut off]`.
+- **A message is one line of a stream.** Each control character in it becomes a space, or two when UTF-8
+  has two bytes for it. A line of more than 1,024 bytes ends with ` [cut off]`.
+- **The length of `logger_log_formatted()`** is what `snprintf()` gave, and not the size of your array.
 - **A disk that fills up can leave half a line.** The next message that goes through stands right behind
   it.
 
@@ -249,16 +307,21 @@ gcc -o my_program my_program.c -llogger
 
 ## API
 
-Each function is described in [`include/logger.h`](include/logger.h):
+Each function is described in [`include/logger.h`](include/logger.h), and the recorder in
+[`include/logger_recorder.h`](include/logger_recorder.h):
 
 | Function | What it does |
 |---|---|
 | `logger_log()` | sends a message to each destination that takes its level |
+| `logger_log_formatted()` | sends a message whose text `snprintf()` built |
 | `logger_is_on()` | tells whether anybody listens at a level |
-| `logger_add()` | adds a destination, a `struct logger_destination` |
-| `logger_remove()` | removes it |
+| `logger_add_destination()` | adds a `struct logger_destination` |
+| `logger_remove_destination()` | removes it |
+| `logger_stream_destination()` | gives the destination that writes to a `struct logger_stream` |
 | `logger_lost_count()` | gives the number of messages that got lost |
-| `logger_write_to_stream()` | writes a message to a stream: the function of a destination, with a `struct logger_stream` |
+| `logger_recorder_start()` | starts to keep all messages in a `struct logger_recorder` |
+| `logger_recorder_take()` | gives those since the last call as one text |
+| `logger_recorder_stop()` | stops it |
 
 ## Contributing
 

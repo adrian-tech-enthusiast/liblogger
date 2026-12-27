@@ -1,3 +1,8 @@
+/**
+ * @file stream_unit_tests.c
+ * @brief The tests of the lines that a stream gets.
+ */
+
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -108,6 +113,25 @@ static int fill_time(char *text, size_t size) {
 }
 
 /**
+ * Write a message as the destination of a stream does.
+ *
+ * @param const struct logger_message *message
+ *   The message.
+ * @param struct logger_stream *target
+ *   The stream.
+ *
+ * @return int
+ *   What the destination answers. 1 also when it has no function.
+ */
+static int write_line(const struct logger_message *message, struct logger_stream *target) {
+  struct logger_destination destination = logger_stream_destination(target, LOGGER_DEBUG);
+  if (destination.write_message == NULL) {
+    return 1;
+  }
+  return destination.write_message(message, destination.context);
+}
+
+/**
  * Write a message to an empty file, and compare all that is in it then.
  *
  * @param struct logger_stream target
@@ -125,13 +149,13 @@ static int fill_time(char *text, size_t size) {
 static int check_line(struct logger_stream target, const struct logger_message *message, const char *expected, const char *name) {
   target.stream = tmpfile();
   if (target.stream == NULL) {
-    return unit_test_report("logger_write_to_stream()", 0, "a file for a line");
+    return unit_test_report("a line of a stream", 0, "a file for a line");
   }
-  int status = logger_write_to_stream(message, &target);
+  int status = write_line(message, &target);
   size_t expected_length = strlen(expected);
   int is_same = unit_test_stream_holds(target.stream, expected, expected_length);
   fclose(target.stream);
-  return unit_test_report("logger_write_to_stream()", status == 0 && is_same == 1, name);
+  return unit_test_report("a line of a stream", status == 0 && is_same == 1, name);
 }
 
 /**
@@ -208,6 +232,132 @@ static int test_control_characters(void) {
 }
 
 /**
+ * Write the control characters that have two bytes, and their neighbours.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_two_byte_controls(void) {
+  const struct logger_stream target = {NULL, LOGGER_SHORT, NULL};
+  const struct logger_message controls = {LOGGER_INFO, "tests", "a\xc2\x80""b\xc2\x9b""c\xc2\x9f", 0};
+  int failure_count = check_line(target, &controls, "Info: a  b  c  \n", "U+0080, U+009B and U+009F become two spaces, also at the end");
+  const struct logger_message neighbours = {LOGGER_INFO, "tests", "\xc2\xa0\xc3\x80\xc3\x9b\xe2\x82\x80\xc2 \xc2", 0};
+  return failure_count + check_line(target, &neighbours, "Info: \xc2\xa0\xc3\x80\xc3\x9b\xe2\x82\x80\xc2 \xc2\n", "letters with the same bytes stay, and half a letter too");
+}
+
+/**
+ * A text that is cut, and what is left of its end.
+ */
+struct cut_case {
+
+  /**
+   * What is checked.
+   *
+   * @var const char *name.
+   */
+  const char *name;
+
+  /**
+   * The end of the text, up to the cut.
+   *
+   * @var const char *end.
+   */
+  const char *end;
+
+  /**
+   * What the line has of it.
+   *
+   * @var const char *expected_end.
+   */
+  const char *expected_end;
+};
+
+/**
+ * The letters: e with an accent has two bytes, the sign of the euro three, and a
+ * face four.
+ */
+static const struct cut_case cut_cases[] = {
+  {"one byte of two", "a\xc3", "a"},
+  {"both bytes of two", "a\xc3\xa9", "a\xc3\xa9"},
+  {"one byte of three", "a\xe2", "a"},
+  {"two bytes of three", "a\xe2\x82", "a"},
+  {"all bytes of three", "a\xe2\x82\xac", "a\xe2\x82\xac"},
+  {"one byte of four", "a\xf0", "a"},
+  {"two bytes of four", "a\xf0\x9f", "a"},
+  {"three bytes of four", "a\xf0\x9f\x98", "a"},
+  {"all bytes of four", "a\xf0\x9f\x98\x80", "a\xf0\x9f\x98\x80"},
+  {"a part behind a whole letter", "\xc3\xa9\xc3", "\xc3\xa9"},
+  {"bytes that aren't UTF-8", "a\xa9\xa9\xa9\xa9", "a\xa9\xa9\xa9\xa9"},
+  {"a letter of one byte", "ab", "ab"},
+};
+
+/**
+ * Check a letter at the end of a text that the caller cut.
+ *
+ * @param const struct cut_case *test
+ *   The letter.
+ *
+ * @return int
+ *   0 when the line is right; otherwise 1.
+ */
+static int check_cut_by_caller(const struct cut_case *test) {
+  const struct logger_stream target = {NULL, LOGGER_SHORT, NULL};
+  const struct logger_message message = {LOGGER_WARNING, "tests", test->end, 1};
+  char expected[BLOCK_SIZE];
+  (void)snprintf(expected, sizeof(expected), "Warning: %s [cut off]\n", test->expected_end);
+  return check_line(target, &message, expected, test->name);
+}
+
+/**
+ * The bytes of a text that stand before the mark in a full line, in the short form
+ * of a warning: "Warning: " has 9, the mark 10, and the line feed is one more.
+ */
+#define KEPT_SIZE 1004
+
+/**
+ * Check a letter in the middle of a long text, where the line is cut.
+ *
+ * @param const struct cut_case *test
+ *   The letter.
+ *
+ * @return int
+ *   0 when the line is right; otherwise 1.
+ */
+static int check_cut_by_line(const struct cut_case *test) {
+  char text[2 * LOGGER_LINE_SIZE];
+  memset(text, 'x', sizeof(text));
+  text[sizeof(text) - 1] = '\0';
+  size_t end_length = strlen(test->end);
+  memcpy(&text[KEPT_SIZE - end_length], test->end, end_length);
+
+  char kept[KEPT_SIZE + 1];
+  memset(kept, 'x', sizeof(kept));
+  size_t kept_length = strlen(test->expected_end);
+  memcpy(&kept[KEPT_SIZE - end_length], test->expected_end, kept_length + 1);
+  char expected[BLOCK_SIZE];
+  (void)snprintf(expected, sizeof(expected), "Warning: %s [cut off]\n", kept);
+
+  const struct logger_stream target = {NULL, LOGGER_SHORT, NULL};
+  const struct logger_message message = {LOGGER_WARNING, "tests", text, 0};
+  return check_line(target, &message, expected, test->name);
+}
+
+/**
+ * Cut letters of UTF-8 in each way.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_cut_letters(void) {
+  int failure_count = 0;
+  for (size_t i = 0; i < sizeof(cut_cases) / sizeof(cut_cases[0]); i++) {
+    failure_count += check_cut_by_caller(&cut_cases[i]);
+    failure_count += check_cut_by_line(&cut_cases[i]);
+  }
+  return failure_count;
+}
+
+/**
  * Write a text of many letters, and compare the line.
  *
  * @param int letter_count
@@ -267,44 +417,61 @@ static int test_lengths(void) {
 }
 
 /**
- * Hand over a message or a stream that isn't right, and see that nothing is
- * written.
+ * Check that a stream which can't be used is refused as a destination.
+ *
+ * @param struct logger_stream *target
+ *   The stream, or NULL.
+ * @param const char *name
+ *   What is wrong with it.
+ *
+ * @return int
+ *   0 when it is refused; otherwise 1.
+ */
+static int check_refused_stream(struct logger_stream *target, const char *name) {
+  struct logger_destination destination = logger_stream_destination(target, LOGGER_DEBUG);
+  int status = logger_add_destination(&destination);
+  if (status == 0) {
+    (void)logger_remove_destination(&destination);
+  }
+  return unit_test_report("logger_stream_destination()", status == 1, name);
+}
+
+/**
+ * Add the streams that can't be used.
  *
  * @return int
  *   The number of tests that failed.
  */
-static int test_refused(void) {
-  FILE *stream = tmpfile();
-  if (stream == NULL) {
-    return unit_test_report("logger_write_to_stream()", 0, "a file for no line");
-  }
-  const struct logger_message message = {LOGGER_INFO, "tests", "a text", 0};
-  const struct logger_message above = {(enum logger_level)8, "tests", "a text", 0};
-  const struct logger_message below = {(enum logger_level)-1, "tests", "a text", 0};
-  const struct logger_message without_source = {LOGGER_INFO, NULL, "a text", 0};
-  const struct logger_message without_text = {LOGGER_INFO, "tests", NULL, 0};
-  struct logger_stream target = {stream, LOGGER_LONG, NULL};
-  struct logger_stream without_stream = {NULL, LOGGER_LONG, NULL};
-  struct logger_stream unknown_form = {stream, (enum logger_form)2, NULL};
-  int status = logger_write_to_stream(NULL, &target);
-  int failure_count = unit_test_report("logger_write_to_stream()", status == 1, "no message is refused");
-  status = logger_write_to_stream(&message, NULL);
-  failure_count += unit_test_report("logger_write_to_stream()", status == 1, "no context is refused");
-  status = logger_write_to_stream(&message, &without_stream);
-  failure_count += unit_test_report("logger_write_to_stream()", status == 1, "no stream is refused");
-  status = logger_write_to_stream(&message, &unknown_form);
-  failure_count += unit_test_report("logger_write_to_stream()", status == 1, "an unknown form is refused");
-  status = logger_write_to_stream(&above, &target);
-  failure_count += unit_test_report("logger_write_to_stream()", status == 1, "a level above the last one is refused");
-  status = logger_write_to_stream(&below, &target);
-  failure_count += unit_test_report("logger_write_to_stream()", status == 1, "a level below the first one is refused");
-  status = logger_write_to_stream(&without_source, &target);
-  failure_count += unit_test_report("logger_write_to_stream()", status == 1, "no source is refused");
-  status = logger_write_to_stream(&without_text, &target);
-  failure_count += unit_test_report("logger_write_to_stream()", status == 1, "no text is refused");
-  int is_empty = unit_test_stream_holds(stream, "", 0);
-  fclose(stream);
-  failure_count += unit_test_report("logger_write_to_stream()", is_empty == 1, "nothing is written for them");
+static int test_refused_streams(void) {
+  struct logger_stream without_file = {NULL, LOGGER_LONG, NULL};
+  struct logger_stream below = {stdout, (enum logger_form)-1, NULL};
+  struct logger_stream above = {stdout, (enum logger_form)2, NULL};
+  int failure_count = check_refused_stream(NULL, "no stream is refused");
+  failure_count += check_refused_stream(&without_file, "a stream that wasn't opened is refused");
+  failure_count += check_refused_stream(&below, "a form below the first one is refused");
+  failure_count += check_refused_stream(&above, "a form above the last one is refused");
+  return failure_count;
+}
+
+/**
+ * Take the file out of a stream while its destination is there.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_stream_that_changes(void) {
+  struct logger_stream target = {stdout, LOGGER_LONG, NULL};
+  struct logger_destination destination = logger_stream_destination(&target, LOGGER_NOTICE);
+  int is_right = destination.context == &target && destination.lowest_level == LOGGER_NOTICE;
+  int failure_count = unit_test_report("logger_stream_destination()", is_right, "it has the stream and the level");
+  int add_status = logger_add_destination(&destination);
+  target.stream = NULL;
+  size_t lost_before = logger_lost_count();
+  logger_log(LOGGER_ERROR, "tests", "a text");
+  size_t lost_count = logger_lost_count() - lost_before;
+  int remove_status = logger_remove_destination(&destination);
+  failure_count += unit_test_report("logger_stream_destination()", add_status == 0 && remove_status == 0, "a stream can be used, and then changes");
+  failure_count += unit_test_report("logger_stream_destination()", lost_count == 1, "a message counts as lost when the stream is gone");
   return failure_count;
 }
 
@@ -323,27 +490,27 @@ static int test_refused(void) {
 static int test_full_disk(int mode, const char *name) {
   struct logger_stream target = {NULL, LOGGER_LONG, write_fixed_time};
   struct recorder recorder = {.answer = 0};
-  struct logger_destination full = {logger_write_to_stream, &target, LOGGER_INFO};
   struct logger_destination second = {record_message, &recorder, LOGGER_INFO};
   target.stream = unit_test_open_full_disk();
   if (target.stream == NULL) {
     return unit_test_report(name, 0, "/dev/full is there");
   }
   int buffer_status = setvbuf(target.stream, NULL, mode, BUFSIZ);
-  int add_status = logger_add(&second);
-  add_status += logger_add(&full);
+  struct logger_destination full = logger_stream_destination(&target, LOGGER_INFO);
+  int add_status = logger_add_destination(&second);
+  add_status += logger_add_destination(&full);
   size_t lost_before = logger_lost_count();
   int wrong_count = 0;
   for (int i = 0; i < 100; i++) {
     errno = EACCES;
-    logger_log(LOGGER_INFO, "tests", "a text", 6);
+    logger_log(LOGGER_INFO, "tests", "a text");
     if (errno != EACCES) {
       wrong_count++;
     }
   }
   size_t lost_count = logger_lost_count() - lost_before;
-  logger_remove(&second);
-  logger_remove(&full);
+  logger_remove_destination(&second);
+  logger_remove_destination(&full);
   fclose(target.stream);
   int failure_count = unit_test_report(name, buffer_status == 0 && add_status == 0, "the destinations are added");
   failure_count += unit_test_report(name, lost_count == 100, "each of 100 messages counts as lost");
@@ -370,7 +537,7 @@ static int test_old_error(void) {
   // Reading from a stream that can only write fails, and sets the mark.
   int letter = fgetc(target.stream);
   int has_error = ferror(target.stream);
-  int status = logger_write_to_stream(&message, &target);
+  int status = write_line(&message, &target);
   fclose(target.stream);
   return unit_test_report("an old error", letter == EOF && has_error != 0 && status == 0, "a message after it isn't lost");
 }
@@ -381,7 +548,10 @@ int run_stream_unit_tests(void) {
   failure_count += test_times();
   failure_count += test_control_characters();
   failure_count += test_lengths();
-  failure_count += test_refused();
+  failure_count += test_two_byte_controls();
+  failure_count += test_cut_letters();
+  failure_count += test_refused_streams();
+  failure_count += test_stream_that_changes();
   failure_count += test_full_disk(_IOFBF, "a full disk, and a stream with a buffer");
   failure_count += test_full_disk(_IONBF, "a full disk, and a stream without one");
   failure_count += test_old_error();

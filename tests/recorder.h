@@ -1,3 +1,7 @@
+/**
+ * @file recorder.h
+ * @brief A destination that fails when a test asks for it, and knows who was first.
+ */
 #ifndef RECORDER_H
 #define RECORDER_H
 

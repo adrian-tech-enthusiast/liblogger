@@ -1,3 +1,8 @@
+/**
+ * @file recorder.c
+ * @brief A destination that fails when a test asks for it, and changes errno.
+ */
+
 #include <errno.h>
 #include <stdio.h>
 #include "recorder.h"

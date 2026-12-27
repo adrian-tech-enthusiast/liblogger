@@ -1,3 +1,8 @@
+/**
+ * @file silent_main.c
+ * @brief Logs without a destination, and prints nothing.
+ */
+
 #include <stdio.h>
 #include <stdlib.h>
 #include "../include/logger.h"
@@ -15,9 +20,9 @@ int main(void) {
     return EXIT_FAILURE;
   }
   for (int level = LOGGER_EMERGENCY; level <= LOGGER_DEBUG; level++) {
-    logger_log((enum logger_level)level, "tests", "a text that nobody wants", 24);
+    logger_log((enum logger_level)level, "tests", "a text that nobody wants");
   }
-  logger_log(LOGGER_EMERGENCY, "tests", NULL, 0);
+  logger_log(LOGGER_EMERGENCY, "tests", NULL);
   size_t lost_count = logger_lost_count();
   printf("%zu message is lost, the one without a text.\n", lost_count);
   return EXIT_SUCCESS;
