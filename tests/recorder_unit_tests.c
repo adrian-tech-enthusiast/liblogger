@@ -33,7 +33,7 @@ static int check_taken(struct logger_recorder *recorder, const char *expected, c
   const char *messages = logger_recorder_take(recorder);
   int failure_count = unit_test_text(name, messages, expected);
   messages = logger_recorder_take(recorder);
-  return failure_count + unit_test_text("nothing is left after a take", messages, "");
+  return failure_count + unit_test_report(name, messages[0] == '\0', "nothing is left after the take");
 }
 
 /**

@@ -1,6 +1,7 @@
 /**
  * @file logger_line.h
- * @brief Write a message as one line of text.
+ * @brief What logger_stream.c and logger_recorder.c call to write a message as one line of
+ *   text.
  */
 #ifndef LOGGER_LINE_H
 #define LOGGER_LINE_H

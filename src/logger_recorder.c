@@ -1,6 +1,7 @@
 /**
  * @file logger_recorder.c
- * @brief The destination that keeps the messages for a test.
+ * @brief The destination that keeps the messages as lines, so that a test can compare them.
+ *   The test starts it, and logger_delivery.c calls its function.
  */
 
 #include <stdio.h>
@@ -67,20 +68,6 @@ static int logger_recorder_keep(const struct logger_message *message, void *cont
   return 0;
 }
 
-/** {@inheritdoc} */
-int logger_recorder_start(struct logger_recorder *recorder) {
-  // The lines of one that is running stay. A new one has no value yet that could be
-  // asked, so only the list of destinations knows it.
-  if (recorder == NULL || logger_internal_has_destination(&recorder->destination)) {
-    return 1;
-  }
-  logger_recorder_clear(recorder);
-  recorder->destination.write_message = logger_recorder_keep;
-  recorder->destination.context = recorder;
-  recorder->destination.lowest_level = LOGGER_DEBUG;
-  return logger_add_destination(&recorder->destination);
-}
-
 /**
  * Write behind the lines how many messages are missing, or only the end of the text.
  *
@@ -94,6 +81,20 @@ static void logger_recorder_end_text(struct logger_recorder *recorder) {
     // At most 47 bytes, with a number of 20 digits.
     (void)snprintf(end, LAST_LINE_SIZE, "(messages without room: %zu)\n", recorder->missing_count);
   }
+}
+
+/** {@inheritdoc} */
+int logger_recorder_start(struct logger_recorder *recorder) {
+  // The lines of one that is running stay. A new one has no value yet that could be
+  // asked, so only the list of destinations knows it.
+  if (recorder == NULL || logger_internal_has_destination(&recorder->destination)) {
+    return 1;
+  }
+  logger_recorder_clear(recorder);
+  recorder->destination.write_message = logger_recorder_keep;
+  recorder->destination.context = recorder;
+  recorder->destination.lowest_level = LOGGER_DEBUG;
+  return logger_add_destination(&recorder->destination);
 }
 
 /** {@inheritdoc} */

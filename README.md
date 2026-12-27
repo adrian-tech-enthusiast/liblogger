@@ -361,6 +361,33 @@ What a call does is different in these cases:
 If your tests have a destination of their own that keeps the messages, a `struct logger_recorder`
 can take its place.
 
+## How it is built
+
+A message goes to every destination that takes its level. Three files in `src/` are the way of a
+message. `logger.c` needs the delivery and the list, the delivery needs the list, and the list needs
+nothing:
+
+| File | What it does |
+|---|---|
+| `logger.c` | takes a message from the program: is the call right, and does anybody listen? |
+| `logger_delivery.c` | hands the message to each destination that takes its level, and counts lost ones |
+| `logger_destinations.c` | the list of destinations: who listens, and from which level on |
+
+The other three are the two destinations that the library has itself, and the line that both write:
+
+| File | What it does |
+|---|---|
+| `logger_stream.c` | the destination that writes to a stream |
+| `logger_recorder.c` | the destination that keeps the messages for a test |
+| `logger_line.c` | makes one line of text from a message |
+
+So this happens in `logger_log(LOGGER_WARNING, "calibrate", "only 180 of 200 runs finished.")`:
+`logger.c` looks at the level, the source and the text, and asks `logger_is_on()`. When nobody takes
+warnings, the call ends there. Otherwise `logger_delivery.c` holds the list as it is, and goes from
+one destination that takes warnings to the next. It calls the function of each one, and counts the
+message as lost when the answer isn't 0. For a stream, this function is in `logger_stream.c`. It
+lets `logger_line.c` build the line, and writes it with one call.
+
 ## Contributing
 
 Bug reports and pull requests are welcome.

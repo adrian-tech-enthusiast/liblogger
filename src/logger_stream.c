@@ -1,6 +1,7 @@
 /**
  * @file logger_stream.c
- * @brief The destination that writes each message to a stream, as one line.
+ * @brief The destination that writes each message to a stream, as one line. The program adds
+ *   it, and logger_delivery.c calls its function.
  */
 
 #include "../include/logger.h"

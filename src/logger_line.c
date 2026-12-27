@@ -1,7 +1,7 @@
 /**
  * @file logger_line.c
- * @brief Build a line: the message, without control characters, and never cut in the
- *   middle of a letter.
+ * @brief A message as one line of text: without control characters, and never cut in the
+ *   middle of a letter. logger_stream.c and logger_recorder.c call it.
  */
 
 #include <string.h>
