@@ -5,21 +5,23 @@
 | ![C11](.github/language.svg) | [![coverage](.github/coverage.svg)](https://github.com/adrian-tech-enthusiast/liblogger/actions/workflows/unit-tests.yml) |
 
 A C library to log what a program does: eight levels, and one interface that a program shares with
-its libraries. It is silent until the program names a destination. The levels are those of syslog, from
-[RFC 5424](https://www.rfc-editor.org/rfc/rfc5424), and the one shared interface is the idea of
+its libraries. It is silent until the program names a destination. The levels are those of syslog,
+from [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424), and the one shared interface is the idea of
 [PSR-3](https://www.php-fig.org/psr/psr-3/).
 
 ## Features
 
 - **The eight levels** of syslog, from emergency to debug.
 - **Silent by itself:** a library can log, and still prints nothing until the program wants it.
-- **Up to eight destinations,** each with the least important level that it takes: a screen, a file, or
-  a function of your own.
-- **Two forms of a line:** `Warning: ...` for a screen, and one with the time and the source for a file.
+- **Up to eight destinations,** each with the least important level that it takes: a screen, a file,
+  or a function of your own.
+- **Two forms of a line:** `Warning: ...` for a screen, and one with the time and the source for a
+  file.
 - **A log call never fails for its caller,** and `errno` stays as it was. What gets lost is counted.
-- **A text that was cut off says so,** and nobody has to check it: you hand over what `snprintf()` gave.
-  The cut stands before a whole letter of UTF-8.
-- **A recorder for your tests:** it keeps the messages as text, so one comparison shows what a program said.
+- **A text that was cut off says so,** and nobody has to check it: you hand over what `snprintf()`
+  gave. The cut never stands in the middle of a letter of UTF-8.
+- **A recorder for your tests:** it keeps the messages as text, so one comparison shows what a
+  program said.
 - **Any thread may log.** One line is one write, so the lines of two threads never mix.
 - **No dependencies:** plain C11 and its standard library. It allocates nothing.
 
@@ -31,11 +33,11 @@ its libraries. It is silent until the program names a destination. The levels ar
 | [PSR-3, Logger Interface](https://www.php-fig.org/psr/psr-3/) (PHP-FIG), section 1.1 | the idea of one interface through which every library of a program logs, and of one function that takes the level first | `logger_log()` |
 | [RFC 3629, UTF-8](https://www.rfc-editor.org/rfc/rfc3629) (IETF, 2003, standard 63), section 3, for the letters of ISO 10646 | how many bytes a letter has, so that a line never ends in the middle of one | `logger_stream_destination()` |
 
-- **Only the levels are from RFC 5424,** which calls them severities, and level 6 "Informational". The
-  library doesn't write the message format of syslog, and it sends nothing to a syslog server.
-- **PSR-3 is for PHP, and has more:** a method for each level, placeholders in a message, and a context
-  beside it. Here, a message is a finished text. An unknown level counts as a lost message, where PSR-3
-  asks for an exception.
+- **Only the levels are from RFC 5424,** which calls them severities, and level 6 "Informational".
+  The library doesn't write the message format of syslog, and it sends nothing to a syslog server.
+- **PSR-3 is for PHP, and has more:** a method for each level, placeholders in a message, and a
+  context beside it. Here, a message is a finished text. An unknown level counts as a lost message,
+  where PSR-3 asks for an exception.
 
 ## Requirements
 
@@ -43,9 +45,9 @@ You need a C compiler that has the atomics of C11, such as `gcc` or `clang`.
 
 ## Installation
 
-The newest version is on the
-[releases page](https://github.com/adrian-tech-enthusiast/liblogger/releases). These commands install
-version 1.0.1:
+The newest version is on the [releases
+page](https://github.com/adrian-tech-enthusiast/liblogger/releases). These commands install version
+1.0.1:
 
 1. Download the library and its two headers:
 
@@ -63,9 +65,9 @@ version 1.0.1:
    ldconfig -p | grep liblogger.so
    ```
 
-To put the library into your program instead, link `liblogger.a` from the same release. To build both
-yourself, clone the repository and run `.github/build.sh install`, which writes to `/usr/local`, or to
-the folder in `PREFIX`.
+To put the library into your program instead, link `liblogger.a` from the same release. To build
+both yourself, clone the repository and run `.github/build.sh install`, which writes to
+`/usr/local`, or to the folder in `PREFIX`.
 
 ## Usage
 
@@ -105,8 +107,8 @@ Warning: only 180 of 200 runs finished.
 
 ### Example: everything in a file, with the time
 
-The library reads no clock: you give the function that writes the time. It has to be safe with threads,
-so it can't use `gmtime()`. `gmtime_r()` is from POSIX.
+The library reads no clock: you give the function that writes the time. It has to be safe with
+threads, so it can't use `gmtime()`. `gmtime_r()` is from POSIX.
 
 ```c
 #define _POSIX_C_SOURCE 200809L
@@ -171,8 +173,8 @@ The file then ends with:
 
 ### Example: a function of your own
 
-A destination is a function, so messages can go anywhere: to a window, or to a list in a test. This one
-only counts them, and the program can end with an error when something went wrong on the way.
+A destination is a function, so messages can go anywhere: to a window, or to a list in a test. This
+one only counts them, and the program can end with an error when something went wrong on the way.
 
 ```c
 #include <stdio.h>
@@ -211,8 +213,8 @@ It prints:
 
 ### Example: test what a program says
 
-A recorder is a destination that keeps every message as a line of text. So a test compares one text, and
-sees the level, the source, the words, and whether there was a second message.
+A recorder is a destination that keeps every message as a line of text. So a test compares one text,
+and sees the level, the source, the words, and whether there was a second message.
 
 ```c
 #include <stdio.h>
@@ -258,8 +260,8 @@ It prints:
 Every check passed.
 ```
 
-A recorder that doesn't run, or that has no more room, says so in its text. So it never looks silent by
-mistake.
+A recorder that doesn't run, or that has no more room, says so in its text. So it never looks silent
+by mistake.
 
 ### The levels
 
@@ -279,23 +281,26 @@ A smaller number is more important.
 ### Good to know
 
 - **A destination stays yours.** The logger keeps its address, so it has to stay as it is until
-  `logger_remove_destination()`. The same is true for its `struct logger_stream`. Add and remove
-  destinations while only one thread runs.
+  `logger_remove_destination()`. The same is true for its `struct logger_stream`, and you close its
+  file only after that. Add and remove destinations while only one thread runs.
 - **Your function** can be called by several threads at once. It returns 0, or 1 when the message is
-  lost. What it logs itself goes nowhere, because it would call itself without end. It counts as lost
-  when a destination takes its level. Your function can't add or remove a destination.
-- **In a loop that runs often,** ask `logger_is_on()` first. Otherwise `snprintf()` builds a text that
-  nobody wants.
-- **Never log in a signal handler:** a destination may write to a stream, and that isn't allowed there.
-- **`logger_lost_count()`** tells how many messages got lost. A program can look at it before it ends.
-  When several threads write to a stream with a buffer, and the disk is full, many of the lost ones can
-  be missing in the count. Without a buffer it is exact: `stderr` has none, and `setvbuf()` takes it from
-  a file, as in the example above. That costs no time, because each line is flushed anyway.
-- **A message is one line of a stream.** Each control character in it becomes a space, or two when UTF-8
-  has two bytes for it. A line of more than 1,024 bytes ends with ` [cut off]`.
-- **The length of `logger_log_formatted()`** is what `snprintf()` gave, and not the size of your array.
-- **A disk that fills up can leave half a line.** The next message that goes through stands right behind
-  it.
+  lost. What it logs itself goes nowhere, because it would call itself without end. It counts as
+  lost when a destination takes its level. Your function can't add or remove a destination.
+- **In a loop that runs often,** ask `logger_is_on()` first. Otherwise `snprintf()` builds a text
+  that nobody wants.
+- **Never log in a signal handler:** a destination may write to a stream, and that isn't allowed
+  there.
+- **`logger_lost_count()`** tells how many messages got lost. A program can look at it before it
+  ends. When several threads write to a stream with a buffer, and the disk is full, many of the lost
+  ones can be missing in the count. Without a buffer it is exact: `stderr` has none, and `setvbuf()`
+  takes it from a file, as in the example above. That costs no time, because each line is flushed
+  anyway.
+- **A message is one line of a stream.** Each control character in it becomes a space, or two when
+  UTF-8 has two bytes for it. A line of more than 1,024 bytes ends with ` [cut off]`.
+- **The length of `logger_log_formatted()`** is what `snprintf()` gave, and not the size of your
+  array.
+- **A disk that fills up can leave half a line.** The next message that goes through stands right
+  behind it.
 
 ### Compiling
 
@@ -340,19 +345,21 @@ The compiler finds each place, because every call has another name or another nu
 | `logger_add()` | `logger_add_destination()` |
 | `logger_remove()` | `logger_remove_destination()` |
 | `{logger_write_to_stream, &stream, level}` | `logger_stream_destination(&stream, level)` |
+| `logger_write_to_stream(message, &stream)` in a function of your own | once `target = logger_stream_destination(&stream, level)`, then `target.write_message(message, target.context)` |
 
 What a call does is different in these cases:
 
-- **A stream that can't be used,** such as one whose `fopen()` failed: `logger_add_destination()` refuses
-  it. Version 1 took it, and lost every message.
-- **A line that is cut** ends with a whole letter of UTF-8. In version 1 it could end in the middle of one.
+- **A stream that can't be used,** such as one whose `fopen()` failed: `logger_add_destination()`
+  refuses it. Version 1 took it, and lost every message.
+- **A line that is cut** ends with a whole letter of UTF-8. In version 1 it could end in the middle
+  of one.
 - **The control characters from U+0080 to U+009F** become spaces too. Some terminals take them as a
   command.
-- **A size in the place of the length,** as in `sizeof(text)`, was an easy mistake in version 1: it printed
-  ` [cut off]` behind a whole text. Look at each call that you change.
+- **A size in the place of the length,** as in `sizeof(text)`, was an easy mistake in version 1: it
+  printed ` [cut off]` behind a whole text. Look at each call that you change.
 
-If your tests have a destination of their own that keeps the messages, a `struct logger_recorder` can
-take its place.
+If your tests have a destination of their own that keeps the messages, a `struct logger_recorder`
+can take its place.
 
 ## Contributing
 

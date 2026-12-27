@@ -1,7 +1,7 @@
 /**
  * @file logger_line.c
- * @brief Build a line: the message, without control characters, and cut before a
- *   whole letter.
+ * @brief Build a line: the message, without control characters, and never cut in the
+ *   middle of a letter.
  */
 
 #include <string.h>
@@ -192,8 +192,8 @@ static size_t letter_size(unsigned char first_byte) {
  * @param const struct logger_line *line
  *   The line.
  * @param size_t distance
- *   1 for the last byte, 2 for the one before it. A line begins with the name of its
- *   level, so there are always more than LONGEST_LETTER_PART.
+ *   1 for the last byte, 2 for the one before it. A line has the name of its level, so
+ *   there are always more than LONGEST_LETTER_PART.
  *
  * @return unsigned char
  *   The byte.

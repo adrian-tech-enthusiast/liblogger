@@ -219,7 +219,8 @@ enum logger_form {
 struct logger_stream {
 
   /**
-   * The stream, such as stderr. The program opens and closes it.
+   * The stream, such as stderr. The program opens it, and closes it only after
+   * logger_remove_destination().
    *
    * @var FILE *stream.
    */
@@ -284,6 +285,9 @@ void logger_log_formatted(enum logger_level level, const char *source, const cha
  * Tell whether anybody listens. A loop that runs often asks before it builds a
  * text that nobody wants.
  *
+ * Inside the function of a destination the answer is the same, although a message from
+ * there goes nowhere.
+ *
  * @param enum logger_level level
  *   The level.
  *
@@ -297,7 +301,9 @@ int logger_is_on(enum logger_level level);
  * added.
  *
  * @param const struct logger_destination *destination
- *   The destination.
+ *   The destination. The logger keeps its address, so it stays in its place until
+ *   logger_remove_destination(), and so does the struct logger_stream in it. A local
+ *   variable of a function that returns before is gone too early.
  *
  * @return int
  *   0 when it is added. 1 when it is NULL, has no function or an unknown level,
@@ -322,8 +328,8 @@ int logger_remove_destination(const struct logger_destination *destination);
  * Give the number of messages that got lost since the program started.
  *
  * - A message counts once for each destination that could not take it.
- * - A wrong call counts once, and so does a message that a destination logs itself,
- *   however many destinations there are.
+ * - A wrong call counts once, however many destinations there are. So does a message
+ *   that a destination logs itself, when a destination takes its level.
  *
  * @return size_t
  *   The number of messages.
@@ -336,10 +342,10 @@ size_t logger_lost_count(void);
  * - **One line is one write,** so the lines of two threads never mix. Then the
  *   stream is flushed: a program that crashes has its last lines in the file.
  * - **Each control character becomes a space,** so that a message stays one line, and
- *   can't give a command to a terminal. Those from U+0080 to U+009F have two bytes in
- *   UTF-8, and become two spaces.
+ *   can't give a command to a terminal that reads UTF-8. Those from U+0080 to U+009F
+ *   have two bytes there, and become two spaces.
  * - **A text that was cut off,** by the caller or by LOGGER_LINE_SIZE, ends with
- *   " [cut off]". The cut stands before a whole letter of UTF-8.
+ *   " [cut off]". The cut never stands in the middle of a letter of UTF-8.
  * - **A disk that fills up can leave half a line.** The next message that goes
  *   through stands right behind it.
  * - **Without a buffer, each lost message counts.** stderr has none, and

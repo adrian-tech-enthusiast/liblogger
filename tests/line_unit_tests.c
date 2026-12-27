@@ -272,7 +272,8 @@ struct cut_case {
 
 /**
  * The letters: e with an accent has two bytes, the sign of the euro three, and a
- * face four.
+ * face four. After them, each length has a letter with the smallest and one with the
+ * largest first byte that RFC 3629 allows, section 4.
  */
 static const struct cut_case cut_cases[] = {
   {"one byte of two", "a\xc3", "a"},
@@ -287,6 +288,18 @@ static const struct cut_case cut_cases[] = {
   {"a part behind a whole letter", "\xc3\xa9\xc3", "\xc3\xa9"},
   {"bytes that aren't UTF-8", "a\xa9\xa9\xa9\xa9", "a\xa9\xa9\xa9\xa9"},
   {"a letter of one byte", "ab", "ab"},
+  {"one byte of two, from c2", "a\xc2", "a"},
+  {"both bytes of two, from c2", "a\xc2\xa9", "a\xc2\xa9"},
+  {"one byte of two, from df", "a\xdf", "a"},
+  {"both bytes of two, from df", "a\xdf\xbf", "a\xdf\xbf"},
+  {"two bytes of three, from e0", "a\xe0\xa4", "a"},
+  {"all bytes of three, from e0", "a\xe0\xa4\x85", "a\xe0\xa4\x85"},
+  {"two bytes of three, from ef", "a\xef\xbf", "a"},
+  {"all bytes of three, from ef", "a\xef\xbf\xbd", "a\xef\xbf\xbd"},
+  {"three bytes of four, from f0", "a\xf0\x90\x80", "a"},
+  {"all bytes of four, from f0", "a\xf0\x90\x80\x80", "a\xf0\x90\x80\x80"},
+  {"three bytes of four, from f4", "a\xf4\x8f\xbf", "a"},
+  {"all bytes of four, from f4", "a\xf4\x8f\xbf\xbf", "a\xf4\x8f\xbf\xbf"},
 };
 
 /**
