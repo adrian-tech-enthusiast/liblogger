@@ -241,8 +241,8 @@ static int test_two_byte_controls(void) {
   const struct logger_stream target = {NULL, LOGGER_SHORT, NULL};
   const struct logger_message controls = {LOGGER_INFO, "tests", "a\xc2\x80""b\xc2\x9b""c\xc2\x9f", 0};
   int failure_count = check_line(target, &controls, "Info: a  b  c  \n", "U+0080, U+009B and U+009F become two spaces, also at the end");
-  const struct logger_message neighbours = {LOGGER_INFO, "tests", "\xc2\xa0\xc3\x80\xc3\x9b\xe2\x82\x80\xc2", 0};
-  return failure_count + check_line(target, &neighbours, "Info: \xc2\xa0\xc3\x80\xc3\x9b\xe2\x82\x80\xc2\n", "letters with the same bytes stay");
+  const struct logger_message neighbours = {LOGGER_INFO, "tests", "\xc2\xa0\xc3\x80\xc3\x9b\xe2\x82\x80\xc2 \xc2", 0};
+  return failure_count + check_line(target, &neighbours, "Info: \xc2\xa0\xc3\x80\xc3\x9b\xe2\x82\x80\xc2 \xc2\n", "letters with the same bytes stay, and half a letter too");
 }
 
 /**
