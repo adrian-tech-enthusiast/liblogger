@@ -3,10 +3,15 @@
  * @brief The list of destinations, and the way of a message to each of them.
  */
 
+#ifdef __STDC_NO_ATOMICS__
+#error "liblogger needs a compiler that has the atomics of C11, <stdatomic.h>."
+#endif
+
 #include <errno.h>
 #include <stdatomic.h>
 #include <string.h>
 #include "../include/logger.h"
+#include "logger_destinations.h"
 
 /**
  * The destinations, in the order in which they were added. They only change
@@ -87,6 +92,8 @@ static void destination_write(const struct logger_destination *destination, cons
  *   The message.
  */
 static void message_send(const struct logger_message *message) {
+  // The caller may still want to look at the error that it is logging.
+  int error_number = errno;
   is_inside_destination = 1;
   for (size_t i = 0; i < destination_count; i++) {
     if (destination_takes_level(destinations[i], message->level)) {
@@ -94,57 +101,65 @@ static void message_send(const struct logger_message *message) {
     }
   }
   is_inside_destination = 0;
+  errno = error_number;
 }
 
 /**
- * Create a message from the text that snprintf() built.
+ * Tell whether a message goes to a destination. One that would, and can't, counts as
+ * lost.
  *
  * @param enum logger_level level
  *   How important it is.
  * @param const char *source
  *   Which part of the program speaks.
  * @param const char *text
- *   The text. It may have no end when the length is negative, so nobody reads it
- *   then.
- * @param int length
- *   What snprintf() gave.
+ *   The text. Nobody reads it here.
  *
- * @return struct logger_message
- *   The message.
+ * @return int
+ *   1 when it does; otherwise 0.
  */
-static struct logger_message message_create(enum logger_level level, const char *source, const char *text, int length) {
-  struct logger_message message = {.level = level, .source = source, .text = text, .is_cut_off = 0};
-  if (length < 0) {
-    message.text = "(this message could not be written)";
-    return message;
-  }
-  size_t text_length = strlen(text);
-  message.is_cut_off = (size_t)length > text_length;
-  return message;
-}
-
-/** {@inheritdoc} */
-void logger_log(enum logger_level level, const char *source, const char *text, int length) {
+static int message_is_allowed(enum logger_level level, const char *source, const char *text) {
   // A wrong call counts, whether anybody listens or not.
   if (!is_level(level) || source == NULL || text == NULL) {
     count_lost_message();
-    return;
+    return 0;
   }
   if (!logger_is_on(level)) {
-    return;
+    return 0;
   }
 
   // A destination that logs would call itself without end.
   if (is_inside_destination != 0) {
     count_lost_message();
+    return 0;
+  }
+  return 1;
+}
+
+/** {@inheritdoc} */
+void logger_log(enum logger_level level, const char *source, const char *text) {
+  if (!message_is_allowed(level, source, text)) {
     return;
   }
-  struct logger_message message = message_create(level, source, text, length);
-
-  // The caller may still want to look at the error it is logging.
-  int error_number = errno;
+  struct logger_message message = {.level = level, .source = source, .text = text, .is_cut_off = 0};
   message_send(&message);
-  errno = error_number;
+}
+
+/** {@inheritdoc} */
+void logger_log_formatted(enum logger_level level, const char *source, const char *text, int length) {
+  if (!message_is_allowed(level, source, text)) {
+    return;
+  }
+
+  // After a failed snprintf() the text may have no end.
+  if (length < 0) {
+    logger_log(level, source, "(this message could not be written)");
+    return;
+  }
+  size_t text_length = strlen(text);
+  int is_cut_off = text_length < (size_t)length;
+  struct logger_message message = {.level = level, .source = source, .text = text, .is_cut_off = is_cut_off};
+  message_send(&message);
 }
 
 /** {@inheritdoc} */
@@ -194,22 +209,14 @@ static size_t find_destination(const struct logger_destination *destination) {
   return destination_count;
 }
 
-/**
- * Tell whether a destination is in the list.
- *
- * @param const struct logger_destination *destination
- *   The destination.
- *
- * @return int
- *   1 when it is; otherwise 0.
- */
-static int has_destination(const struct logger_destination *destination) {
+/** {@inheritdoc} */
+int logger_has_destination(const struct logger_destination *destination) {
   size_t index = find_destination(destination);
   return index < destination_count;
 }
 
 /** {@inheritdoc} */
-int logger_add(const struct logger_destination *destination) {
+int logger_add_destination(const struct logger_destination *destination) {
   if (!destination_is_valid(destination)) {
     return 1;
   }
@@ -218,7 +225,7 @@ int logger_add(const struct logger_destination *destination) {
   if (is_inside_destination != 0) {
     return 1;
   }
-  if (has_destination(destination) || destination_count == LOGGER_DESTINATION_LIMIT) {
+  if (logger_has_destination(destination) || destination_count == LOGGER_DESTINATION_LIMIT) {
     return 1;
   }
   destinations[destination_count] = destination;
@@ -240,7 +247,7 @@ static void remove_destination_at(size_t index) {
 }
 
 /** {@inheritdoc} */
-int logger_remove(const struct logger_destination *destination) {
+int logger_remove_destination(const struct logger_destination *destination) {
   // message_send() is going through the list, and would skip the next one.
   if (is_inside_destination != 0) {
     return 1;

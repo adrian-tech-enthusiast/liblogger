@@ -1,3 +1,8 @@
+/**
+ * @file log_unit_tests.c
+ * @brief The tests of a message on its way: its level, its length, and wrong calls.
+ */
+
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
@@ -98,7 +103,6 @@ static const struct length_case length_cases[] = {
   {"a text that fits exactly", "a text", 6, 0},
   {"a text that is one letter too long", "a text", 7, 1},
   {"a text that is far too long", "a text", INT_MAX, 1},
-  {"a text without a length", "a text", 0, 0},
   {"a length that is too small", "a text", 5, 0},
   {"an empty text", "", 0, 0},
   {"a text of which nothing is left", "", 6, 1},
@@ -115,11 +119,11 @@ static int test_levels(void) {
   for (int lowest = 0; lowest < 8; lowest++) {
     struct recorder recorder = {.answer = 0};
     struct logger_destination destination = {record_message, &recorder, levels[lowest]};
-    int add_status = logger_add(&destination);
+    int add_status = logger_add_destination(&destination);
     int wrong_count = add_status;
     for (int level = 0; level < 8; level++) {
       int count_before = recorder.message_count;
-      logger_log(levels[level], "tests", "a text", 6);
+      logger_log(levels[level], "tests", "a text");
       int has_come = recorder.message_count - count_before;
       int is_expected = level <= lowest;
       int is_on = logger_is_on(levels[level]);
@@ -130,7 +134,7 @@ static int test_levels(void) {
         wrong_count++;
       }
     }
-    logger_remove(&destination);
+    logger_remove_destination(&destination);
 
     // 60 bytes, because the number has one digit.
     char name[80];
@@ -155,13 +159,15 @@ static int test_wrong_calls(const struct recorder *recorder) {
   for (size_t i = 0; i < case_count; i++) {
     const struct wrong_call *test = &wrong_calls[i];
     size_t lost_before = logger_lost_count();
-    logger_log((enum logger_level)test->level, test->source, test->text, 6);
+    logger_log((enum logger_level)test->level, test->source, test->text);
+    logger_log_formatted((enum logger_level)test->level, test->source, test->text, 6);
+    logger_log_formatted((enum logger_level)test->level, test->source, test->text, -1);
     size_t lost_count = logger_lost_count() - lost_before;
     int message_count = 0;
     if (recorder != NULL) {
       message_count = recorder->message_count;
     }
-    failure_count += unit_test_report("a wrong call is lost", lost_count == 1 && message_count == 0, test->name);
+    failure_count += unit_test_report("a wrong call is lost", lost_count == 3 && message_count == 0, test->name);
   }
   int is_below_on = logger_is_on((enum logger_level)-1);
   int is_above_on = logger_is_on((enum logger_level)8);
@@ -183,13 +189,30 @@ static int test_lengths(const struct recorder *recorder) {
   size_t case_count = sizeof(length_cases) / sizeof(length_cases[0]);
   for (size_t i = 0; i < case_count; i++) {
     const struct length_case *test = &length_cases[i];
-    logger_log(LOGGER_NOTICE, "tests", test->text, test->length);
+    logger_log_formatted(LOGGER_NOTICE, "tests", test->text, test->length);
     int source_difference = strcmp(recorder->last.source, "tests");
     int text_difference = strcmp(recorder->text, test->text);
     int is_cut_off_right = recorder->last.is_cut_off == test->is_cut_off;
     failure_count += unit_test_report("the length", source_difference == 0 && text_difference == 0 && is_cut_off_right, test->name);
   }
   return failure_count;
+}
+
+/**
+ * Log a text that is finished, and look at the message.
+ *
+ * @param const struct recorder *recorder
+ *   What gets the messages.
+ *
+ * @return int
+ *   0 when it is right; otherwise 1.
+ */
+static int test_finished_text(const struct recorder *recorder) {
+  logger_log(LOGGER_NOTICE, "tests", "a finished text");
+  int source_difference = strcmp(recorder->last.source, "tests");
+  int text_difference = strcmp(recorder->text, "a finished text");
+  int is_right = source_difference == 0 && text_difference == 0 && recorder->last.is_cut_off == 0;
+  return unit_test_report("logger_log()", is_right, "a finished text comes as it is");
 }
 
 /**
@@ -208,7 +231,7 @@ static int test_failed_text(const struct recorder *recorder) {
     return unit_test_report("a negative length", 0, "a block for a text");
   }
   memset(text, 'x', 3);
-  logger_log(LOGGER_NOTICE, "tests", text, -1);
+  logger_log_formatted(LOGGER_NOTICE, "tests", text, -1);
   int difference = strcmp(recorder->text, "(this message could not be written)");
   int is_cut_off = recorder->last.is_cut_off;
   free(text);
@@ -223,7 +246,7 @@ static int test_failed_text(const struct recorder *recorder) {
  */
 static int test_error_number(void) {
   errno = EACCES;
-  logger_log(LOGGER_NOTICE, "tests", "a text", 6);
+  logger_log(LOGGER_NOTICE, "tests", "a text");
   int error_number = errno;
   errno = 0;
   return unit_test_report("logger_log()", error_number == EACCES, "errno is as it was before");
@@ -235,15 +258,16 @@ int run_log_unit_tests(void) {
   failure_count += test_wrong_calls(NULL);
   struct recorder recorder = {.answer = 0};
   struct logger_destination destination = {record_message, &recorder, LOGGER_DEBUG};
-  int add_status = logger_add(&destination);
+  int add_status = logger_add_destination(&destination);
   if (add_status != 0) {
     return EXIT_FAILURE;
   }
   failure_count += test_wrong_calls(&recorder);
   failure_count += test_lengths(&recorder);
+  failure_count += test_finished_text(&recorder);
   failure_count += test_failed_text(&recorder);
   failure_count += test_error_number();
-  logger_remove(&destination);
+  logger_remove_destination(&destination);
   if (failure_count > 0) {
     return EXIT_FAILURE;
   }

@@ -1,0 +1,216 @@
+/**
+ * @file recorder_unit_tests.c
+ * @brief The tests of the recorder that keeps messages for a test.
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <test.h>
+#include "../include/logger.h"
+#include "../include/logger_recorder.h"
+#include "recorder_unit_tests.h"
+
+/**
+ * What a recorder gives that doesn't run.
+ */
+#define NOT_RUNNING "(the recorder isn't running)\n"
+
+/**
+ * Check what a recorder has, and that it is empty then.
+ *
+ * @param struct logger_recorder *recorder
+ *   The recorder.
+ * @param const char *expected
+ *   The lines.
+ * @param const char *name
+ *   What is checked.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int check_taken(struct logger_recorder *recorder, const char *expected, const char *name) {
+  const char *messages = logger_recorder_take(recorder);
+  int failure_count = unit_test_text(name, messages, expected);
+  messages = logger_recorder_take(recorder);
+  return failure_count + unit_test_text("nothing is left after a take", messages, "");
+}
+
+/**
+ * Take the messages of a running recorder.
+ *
+ * @param struct logger_recorder *recorder
+ *   The recorder.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_messages(struct logger_recorder *recorder) {
+  int failure_count = check_taken(recorder, "", "no message at the start");
+  logger_log(LOGGER_ERROR, "settings", "the rate is below 0.");
+  failure_count += check_taken(recorder, "ERROR settings: the rate is below 0.\n", "one message is one line");
+  logger_log(LOGGER_EMERGENCY, "a", "first");
+  logger_log(LOGGER_DEBUG, "b", "second\n");
+  logger_log_formatted(LOGGER_INFO, "c", "thi", 5);
+  failure_count += check_taken(recorder, "EMERGENCY a: first\nDEBUG b: second \nINFO c: thi [cut off]\n", "three messages of all levels, in their order");
+  return failure_count;
+}
+
+/**
+ * Start a recorder a second time, and stop it twice.
+ *
+ * @param struct logger_recorder *recorder
+ *   The recorder, which runs.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_second_calls(struct logger_recorder *recorder) {
+  logger_log(LOGGER_INFO, "tests", "a text");
+  int start_status = logger_recorder_start(recorder);
+  int failure_count = unit_test_report("logger_recorder_start()", start_status == 1, "one that runs is refused");
+  failure_count += check_taken(recorder, "INFO tests: a text\n", "its lines stay");
+  int first_status = logger_recorder_stop(recorder);
+  int second_status = logger_recorder_stop(recorder);
+  failure_count += unit_test_report("logger_recorder_stop()", first_status == 0 && second_status == 1, "it stops once");
+  return failure_count;
+}
+
+/**
+ * Take the messages of a recorder that doesn't run. A test that expects silence has
+ * to fail then.
+ *
+ * @param struct logger_recorder *recorder
+ *   The recorder, which was stopped.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_stopped(struct logger_recorder *recorder) {
+  const char *messages = logger_recorder_take(recorder);
+  int failure_count = unit_test_text("a recorder that was stopped says so", messages, NOT_RUNNING);
+  logger_log(LOGGER_INFO, "tests", "a text for nobody");
+  int start_status = logger_recorder_start(recorder);
+  failure_count += unit_test_report("logger_recorder_start()", start_status == 0, "one that was stopped starts again");
+  return failure_count + check_taken(recorder, "", "nothing came in between");
+}
+
+/**
+ * Fill every place for a destination, and start a recorder then.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_refused_start(void) {
+  struct logger_recorder recorders[LOGGER_DESTINATION_LIMIT];
+  int start_status = 0;
+  for (int i = 0; i < LOGGER_DESTINATION_LIMIT; i++) {
+    start_status += logger_recorder_start(&recorders[i]);
+  }
+  struct logger_recorder late;
+  int late_status = logger_recorder_start(&late);
+  const char *messages = logger_recorder_take(&late);
+  int failure_count = unit_test_report("logger_recorder_start()", start_status == 0 && late_status == 1, "eight recorders start, and a ninth is refused");
+  failure_count += unit_test_text("a recorder that was refused says so", messages, NOT_RUNNING);
+  int stop_status = 0;
+  for (int i = 0; i < LOGGER_DESTINATION_LIMIT; i++) {
+    stop_status += logger_recorder_stop(&recorders[i]);
+  }
+  return failure_count + unit_test_report("logger_recorder_stop()", stop_status == 0, "each of the eight stops");
+}
+
+/**
+ * Call each function without a recorder.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_no_recorder(void) {
+  int start_status = logger_recorder_start(NULL);
+  const char *messages = logger_recorder_take(NULL);
+  int stop_status = logger_recorder_stop(NULL);
+  int failure_count = unit_test_report("no recorder", start_status == 1 && stop_status == 1, "it can't start or stop");
+  return failure_count + unit_test_text("no recorder isn't running", messages, NOT_RUNNING);
+}
+
+/**
+ * Log 8 messages whose lines have 500 bytes, so that 32
+ * are left of the 4,032 that a recorder has for lines.
+ */
+static void log_4000_bytes(void) {
+  // "INFO tests: " has 12 letters, and the line feed is one more.
+  char text[488];
+  memset(text, 'x', sizeof(text));
+  text[sizeof(text) - 1] = '\0';
+  for (int i = 0; i < 8; i++) {
+    logger_log(LOGGER_INFO, "tests", text);
+  }
+}
+
+/**
+ * Fill a recorder nearly, log one message more and a short one, and look at the end.
+ *
+ * @param struct logger_recorder *recorder
+ *   The recorder, which runs and is empty.
+ * @param const char *text
+ *   The text behind the first 4,000 bytes.
+ * @param const char *expected_end
+ *   What has to stand behind them.
+ * @param size_t expected_lost_count
+ *   How many of the two messages find no room.
+ * @param const char *name
+ *   What is checked.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int check_full(struct logger_recorder *recorder, const char *text, const char *expected_end, size_t expected_lost_count, const char *name) {
+  log_4000_bytes();
+  size_t lost_before = logger_lost_count();
+  logger_log(LOGGER_INFO, "tests", text);
+  logger_log(LOGGER_INFO, "t", "");
+  size_t lost_count = logger_lost_count() - lost_before;
+  int failure_count = unit_test_report("a message without room counts as lost", lost_count == expected_lost_count, name);
+  const char *messages = logger_recorder_take(recorder);
+  size_t length = strlen(messages);
+  if (length < 4000) {
+    return failure_count + unit_test_report("a full recorder", 0, "the first 4,000 bytes are there");
+  }
+  return failure_count + unit_test_text(name, &messages[4000], expected_end);
+}
+
+/**
+ * Log more than a recorder can keep.
+ *
+ * @param struct logger_recorder *recorder
+ *   The recorder, which runs and is empty.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_full(struct logger_recorder *recorder) {
+  int failure_count = check_full(recorder, "18 letters fill 31", "INFO tests: 18 letters fill 31\n(messages without room: 1)\n", 1, "one byte is left, and the short message finds no room");
+  failure_count += check_full(recorder, "19 letters fill 32.", "INFO tests: 19 letters fill 32.\n(messages without room: 1)\n", 1, "a line that fits exactly is there");
+  failure_count += check_full(recorder, "20 letters: too many", "(messages without room: 2)\n", 2, "behind a missing line, a short one is missing too");
+  logger_log(LOGGER_INFO, "tests", "a text");
+  return failure_count + check_taken(recorder, "INFO tests: a text\n", "there is room again after a take");
+}
+
+/** {@inheritdoc} */
+int run_recorder_unit_tests(void) {
+  struct logger_recorder recorder;
+
+  // It needs no value before.
+  memset(&recorder, 99, sizeof(recorder));
+  int start_status = logger_recorder_start(&recorder);
+  int failure_count = unit_test_report("logger_recorder_start()", start_status == 0, "a new one starts");
+  failure_count += test_messages(&recorder);
+  failure_count += test_second_calls(&recorder);
+  failure_count += test_stopped(&recorder);
+  failure_count += test_full(&recorder);
+  int stop_status = logger_recorder_stop(&recorder);
+  failure_count += unit_test_report("logger_recorder_stop()", stop_status == 0, "it stops at the end");
+  failure_count += test_refused_start();
+  failure_count += test_no_recorder();
+  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+}

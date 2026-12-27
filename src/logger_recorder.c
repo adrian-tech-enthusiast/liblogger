@@ -1,0 +1,115 @@
+/**
+ * @file logger_recorder.c
+ * @brief The destination that keeps the messages for a test.
+ */
+
+#include <stdio.h>
+#include <string.h>
+#include "../include/logger_recorder.h"
+#include "logger_destinations.h"
+#include "logger_line.h"
+
+/**
+ * The room that stays free for the last line, which says how many messages are
+ * missing, and for the zero behind it.
+ */
+#define LAST_LINE_SIZE 64
+
+/**
+ * Forget every message.
+ *
+ * @param struct logger_recorder *recorder
+ *   The recorder.
+ */
+static void logger_recorder_clear(struct logger_recorder *recorder) {
+  recorder->length = 0;
+  recorder->missing_count = 0;
+}
+
+/**
+ * Tell whether a line still finds room. After the first one that didn't, none does:
+ * a gap between two lines would look as if nothing had been there.
+ *
+ * @param const struct logger_recorder *recorder
+ *   The recorder.
+ * @param const struct logger_line *line
+ *   The line.
+ *
+ * @return int
+ *   1 when it does; otherwise 0.
+ */
+static int logger_recorder_has_room(const struct logger_recorder *recorder, const struct logger_line *line) {
+  size_t room = sizeof(recorder->text) - LAST_LINE_SIZE - recorder->length;
+  return recorder->missing_count == 0 && line->length <= room;
+}
+
+/**
+ * Keep a message: the function of the destination.
+ *
+ * @param const struct logger_message *message
+ *   The message.
+ * @param void *context
+ *   The recorder.
+ *
+ * @return int
+ *   0 when it is kept; 1 when it finds no room.
+ */
+static int logger_recorder_keep(const struct logger_message *message, void *context) {
+  struct logger_recorder *recorder = context;
+  struct logger_line line;
+  logger_line_build(&line, message, LOGGER_LONG, NULL);
+  if (!logger_recorder_has_room(recorder, &line)) {
+    recorder->missing_count++;
+    return 1;
+  }
+  memcpy(&recorder->text[recorder->length], line.text, line.length);
+  recorder->length += line.length;
+  return 0;
+}
+
+/** {@inheritdoc} */
+int logger_recorder_start(struct logger_recorder *recorder) {
+  // The lines of one that is running stay. A new one has no value yet that could be
+  // asked, so only the list of destinations knows it.
+  if (recorder == NULL || logger_has_destination(&recorder->destination)) {
+    return 1;
+  }
+  logger_recorder_clear(recorder);
+  recorder->destination.write_message = logger_recorder_keep;
+  recorder->destination.context = recorder;
+  recorder->destination.lowest_level = LOGGER_DEBUG;
+  return logger_add_destination(&recorder->destination);
+}
+
+/**
+ * Write behind the lines how many messages are missing, or only the end of the text.
+ *
+ * @param struct logger_recorder *recorder
+ *   The recorder.
+ */
+static void logger_recorder_end_text(struct logger_recorder *recorder) {
+  char *end = &recorder->text[recorder->length];
+  end[0] = '\0';
+  if (recorder->missing_count > 0) {
+    // At most 47 bytes, with a number of 20 digits.
+    (void)snprintf(end, LAST_LINE_SIZE, "(messages without room: %zu)\n", recorder->missing_count);
+  }
+}
+
+/** {@inheritdoc} */
+const char *logger_recorder_take(struct logger_recorder *recorder) {
+  if (recorder == NULL || !logger_has_destination(&recorder->destination)) {
+    return "(the recorder isn't running)\n";
+  }
+  logger_recorder_end_text(recorder);
+  logger_recorder_clear(recorder);
+  return recorder->text;
+}
+
+/** {@inheritdoc} */
+int logger_recorder_stop(struct logger_recorder *recorder) {
+  if (recorder == NULL) {
+    return 1;
+  }
+  return logger_remove_destination(&recorder->destination);
+}

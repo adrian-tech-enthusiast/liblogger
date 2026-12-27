@@ -1,3 +1,7 @@
+/**
+ * @file destination_unit_tests.h
+ * @brief The tests of the destinations.
+ */
 #ifndef DESTINATION_UNIT_TESTS_H
 #define DESTINATION_UNIT_TESTS_H
 

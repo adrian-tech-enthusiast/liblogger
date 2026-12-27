@@ -1,3 +1,8 @@
+/**
+ * @file thread_unit_tests.c
+ * @brief The tests with several threads at once.
+ */
+
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,7 +57,7 @@ static int count_and_lose(const struct logger_message *message, void *context) {
 static int log_messages(void *argument) {
   (void)argument;
   for (int i = 0; i < MESSAGE_COUNT; i++) {
-    logger_log(LOGGER_INFO, "tests", "a text", 6);
+    logger_log(LOGGER_INFO, "tests", "a text");
   }
   return 0;
 }
@@ -110,7 +115,7 @@ static int wait_for_second(const struct logger_message *message, void *context) 
  */
 static int log_one(void *argument) {
   (void)argument;
-  logger_log(LOGGER_INFO, "tests", "a text", 6);
+  logger_log(LOGGER_INFO, "tests", "a text");
   return 0;
 }
 
@@ -125,22 +130,22 @@ static int test_meeting(void) {
   struct meeting meeting = {.message_count = 0, .is_second_done = 0};
   struct logger_destination destination = {wait_for_second, &meeting, LOGGER_INFO};
   thrd_t first;
-  int add_status = logger_add(&destination);
+  int add_status = logger_add_destination(&destination);
   int start_status = thrd_create(&first, log_one, NULL);
   if (add_status != 0 || start_status != thrd_success) {
-    logger_remove(&destination);
+    logger_remove_destination(&destination);
     return unit_test_report("two threads", 0, "a destination and a thread");
   }
   while (atomic_load(&meeting.message_count) == 0) {
     thrd_yield();
   }
   size_t lost_before = logger_lost_count();
-  logger_log(LOGGER_INFO, "tests", "a text", 6);
+  logger_log(LOGGER_INFO, "tests", "a text");
   size_t lost_count = logger_lost_count() - lost_before;
   atomic_store(&meeting.is_second_done, 1);
   thrd_join(first, NULL);
   int message_count = atomic_load(&meeting.message_count);
-  logger_remove(&destination);
+  logger_remove_destination(&destination);
   return unit_test_report("two threads", message_count == 2 && lost_count == 0, "a message arrives while another thread is inside the destination");
 }
 
@@ -153,7 +158,7 @@ static int test_meeting(void) {
 static int test_many_threads(void) {
   atomic_int message_count = 0;
   struct logger_destination destination = {count_and_lose, &message_count, LOGGER_INFO};
-  int add_status = logger_add(&destination);
+  int add_status = logger_add_destination(&destination);
   size_t lost_before = logger_lost_count();
   thrd_t threads[THREAD_COUNT];
   int started_count = 0;
@@ -169,7 +174,7 @@ static int test_many_threads(void) {
   }
   size_t lost_count = logger_lost_count() - lost_before;
   int got_count = atomic_load(&message_count);
-  logger_remove(&destination);
+  logger_remove_destination(&destination);
   int failure_count = unit_test_report("eight threads", add_status == 0 && started_count == THREAD_COUNT, "all of them start");
   failure_count += unit_test_report("eight threads", got_count == THREAD_COUNT * MESSAGE_COUNT, "each of 40000 messages arrives");
   failure_count += unit_test_report("eight threads", lost_count == THREAD_COUNT * MESSAGE_COUNT, "each lost one is counted");
@@ -200,7 +205,7 @@ static int log_lines(void *argument) {
   }
   for (int i = 0; i < LINE_COUNT; i++) {
     int length = snprintf(text, sizeof(text), "line %d of thread %d.", i, *number);
-    logger_log(LOGGER_INFO, "tests", text, length);
+    logger_log_formatted(LOGGER_INFO, "tests", text, length);
   }
   return 0;
 }
@@ -290,14 +295,14 @@ static int log_on_all_threads(void) {
  */
 static int test_one_file(void) {
   struct logger_stream target = {NULL, LOGGER_LONG, NULL};
-  struct logger_destination destination = {logger_write_to_stream, &target, LOGGER_INFO};
   target.stream = tmpfile();
   if (target.stream == NULL) {
     return unit_test_report("eight threads", 0, "a file for their lines");
   }
-  int add_status = logger_add(&destination);
+  struct logger_destination destination = logger_stream_destination(&target, LOGGER_INFO);
+  int add_status = logger_add_destination(&destination);
   int started_count = log_on_all_threads();
-  logger_remove(&destination);
+  logger_remove_destination(&destination);
   rewind(target.stream);
   int right_count = count_right_lines(target.stream);
   fclose(target.stream);
@@ -314,17 +319,17 @@ static int test_one_file(void) {
  */
 static int test_full_disk_on_threads(void) {
   struct logger_stream target = {NULL, LOGGER_LONG, NULL};
-  struct logger_destination destination = {logger_write_to_stream, &target, LOGGER_INFO};
   target.stream = unit_test_open_full_disk();
   if (target.stream == NULL) {
     return unit_test_report("eight threads", 0, "/dev/full is there");
   }
   int buffer_status = setvbuf(target.stream, NULL, _IONBF, 0);
-  int add_status = logger_add(&destination);
+  struct logger_destination destination = logger_stream_destination(&target, LOGGER_INFO);
+  int add_status = logger_add_destination(&destination);
   size_t lost_before = logger_lost_count();
   int started_count = log_on_all_threads();
   size_t lost_count = logger_lost_count() - lost_before;
-  logger_remove(&destination);
+  logger_remove_destination(&destination);
   fclose(target.stream);
   int has_started = buffer_status == 0 && add_status == 0 && started_count == THREAD_COUNT;
   return unit_test_report("eight threads", has_started && lost_count == THREAD_COUNT * LINE_COUNT, "each of 8000 lines that a full disk loses is counted");
