@@ -91,10 +91,11 @@ static int test_refused(void) {
  *   The number of tests that failed.
  */
 static int check_full_list(const struct logger_destination *destinations) {
-  int failure_count = 0;
+  int refused_count = 0;
   for (int i = 0; i < LOGGER_DESTINATION_LIMIT - 1; i++) {
-    failure_count += check_add(&destinations[i], 0, "a new one is added");
+    refused_count += logger_add_destination(&destinations[i]);
   }
+  int failure_count = unit_test_report("logger_add_destination()", refused_count == 0, "seven new ones are added");
   failure_count += check_add(&destinations[2], 1, "one that is there already is refused");
   failure_count += check_add(&destinations[7], 0, "the eighth one is added");
   failure_count += check_add(&destinations[8], 1, "a ninth one is refused");
@@ -132,10 +133,11 @@ static int check_gaps(const struct logger_destination *destinations) {
  */
 static int check_empty_list(const struct logger_destination *destinations) {
   static const size_t places[] = {1, 2, 4, 5, 6, 8};
-  int failure_count = 0;
+  int refused_count = 0;
   for (size_t i = 0; i < sizeof(places) / sizeof(places[0]); i++) {
-    failure_count += check_remove(&destinations[places[i]], 0, "one of those that are left is removed");
+    refused_count += logger_remove_destination(&destinations[places[i]]);
   }
+  int failure_count = unit_test_report("logger_remove_destination()", refused_count == 0, "the six that are left are removed");
   return failure_count + check_receivers("", "nobody, after all were removed");
 }
 
@@ -237,8 +239,8 @@ static int test_answers(void) {
 }
 
 /**
- * Take a message, and log two more: one that would come back here, and one that
- * nobody wants.
+ * Take a message, and log three more: one that would come back here, and two that nobody
+ * wants, one with each function.
  *
  * @param const struct logger_message *message
  *   Not used.
@@ -254,6 +256,7 @@ static int log_again(const struct logger_message *message, void *context) {
   (*call_count)++;
   logger_log(LOGGER_ERROR, "tests", "a message about a message");
   logger_log(LOGGER_DEBUG, "tests", "a message for nobody");
+  logger_log_formatted(LOGGER_DEBUG, "tests", "a second one", 12);
   return 0;
 }
 

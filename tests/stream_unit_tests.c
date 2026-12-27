@@ -106,16 +106,18 @@ static int check_full_disk(struct logger_stream *target, const char *name) {
   struct receiver receiver = {.answer = 0};
   struct logger_destination full = logger_stream_destination(target, LOGGER_INFO);
   struct logger_destination second = receiver_destination(&receiver, LOGGER_INFO);
-  int failure_count = check_add(&full, 0, "a stream to a full disk");
-  failure_count += check_add(&second, 0, "a second destination behind it");
+  int failure_count = check_add(&full, 0, name);
+  int add_status = logger_add_destination(&second);
+  failure_count += unit_test_report(name, add_status == 0, "a second destination stands behind it");
   size_t lost_before = logger_lost_count();
   int change_count = log_and_count_changes();
   size_t lost_count = logger_lost_count() - lost_before;
   failure_count += unit_test_report(name, lost_count == MESSAGE_COUNT, "each of 100 messages counts as lost");
   failure_count += unit_test_report(name, receiver.message_count == MESSAGE_COUNT, "the second destination gets all of them");
   failure_count += unit_test_report(name, change_count == 0, "errno is as it was before");
-  failure_count += check_remove(&second, 0, "the second destination");
-  return failure_count + check_remove(&full, 0, "the stream to a full disk");
+  int remove_status = logger_remove_destination(&second);
+  failure_count += unit_test_report(name, remove_status == 0, "the second destination is removed");
+  return failure_count + check_remove(&full, 0, name);
 }
 
 /**

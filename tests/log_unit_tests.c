@@ -76,19 +76,19 @@ static int level_is_right(struct receiver *receiver, enum logger_level level, in
 static int check_lowest_level(int lowest) {
   struct receiver receiver = {.answer = 0};
   struct logger_destination destination = receiver_destination(&receiver, levels[lowest]);
-  int failure_count = check_add(&destination, 0, "a receiver for some levels");
+
+  // 31 bytes, because the number has one digit.
+  char name[80];
+  (void)snprintf(name, sizeof(name), "a destination down to level %d", lowest);
+  int failure_count = check_add(&destination, 0, name);
   int wrong_count = 0;
   for (int number = 0; number < LEVEL_COUNT; number++) {
     if (!level_is_right(&receiver, levels[number], number <= lowest)) {
       wrong_count++;
     }
   }
-
-  // 60 bytes, because the number has one digit.
-  char name[80];
-  (void)snprintf(name, sizeof(name), "a destination down to level %d gets that level and all above", lowest);
-  failure_count += unit_test_report("logger_log()", wrong_count == 0, name);
-  return failure_count + check_remove(&destination, 0, "the receiver for some levels");
+  failure_count += unit_test_report(name, wrong_count == 0, "it gets that level and all above");
+  return failure_count + check_remove(&destination, 0, name);
 }
 
 /**
@@ -157,18 +157,20 @@ static const struct wrong_call wrong_calls[] = {
  *   The call.
  * @param const struct receiver *receiver
  *   Who must not get a message.
+ * @param const char *subject
+ *   Who listens.
  *
  * @return int
  *   0 when nothing comes, and each call counts once; otherwise 1.
  */
-static int check_wrong_call(const struct wrong_call *test, const struct receiver *receiver) {
+static int check_wrong_call(const struct wrong_call *test, const struct receiver *receiver, const char *subject) {
   int message_count = receiver->message_count;
   size_t lost_before = logger_lost_count();
   logger_log(test->level, test->source, test->text);
   logger_log_formatted(test->level, test->source, test->text, 6);
   logger_log_formatted(test->level, test->source, test->text, -1);
   size_t lost_count = logger_lost_count() - lost_before;
-  return unit_test_report("a wrong call is lost", lost_count == 3 && receiver->message_count == message_count, test->name);
+  return unit_test_report(subject, lost_count == 3 && receiver->message_count == message_count, test->name);
 }
 
 /**
@@ -176,18 +178,20 @@ static int check_wrong_call(const struct wrong_call *test, const struct receiver
  *
  * @param const struct receiver *receiver
  *   Who must not get a message.
+ * @param const char *subject
+ *   Who listens.
  *
  * @return int
  *   The number of tests that failed.
  */
-static int test_wrong_calls(const struct receiver *receiver) {
+static int test_wrong_calls(const struct receiver *receiver, const char *subject) {
   int failure_count = 0;
   for (size_t i = 0; i < sizeof(wrong_calls) / sizeof(wrong_calls[0]); i++) {
-    failure_count += check_wrong_call(&wrong_calls[i], receiver);
+    failure_count += check_wrong_call(&wrong_calls[i], receiver, subject);
   }
   int is_below_on = logger_is_on((enum logger_level)-1);
   int is_above_on = logger_is_on((enum logger_level)8);
-  return failure_count + unit_test_report("logger_is_on()", is_below_on == 0 && is_above_on == 0, "nobody listens to a level that isn't one");
+  return failure_count + unit_test_report(subject, is_below_on == 0 && is_above_on == 0, "logger_is_on() gives 0 for a level that isn't one");
 }
 
 /**
@@ -206,7 +210,8 @@ static int test_wrong_calls(const struct receiver *receiver) {
  *   The number of tests that failed.
  */
 static int check_last_message(const struct receiver *receiver, const char *expected_text, int is_cut_off, const char *name) {
-  int failure_count = unit_test_text(name, receiver->last.source, "tests");
+  int source_difference = strcmp(receiver->last.source, "tests");
+  int failure_count = unit_test_report(name, source_difference == 0, "it has its source");
   failure_count += unit_test_text(name, receiver->text, expected_text);
   return failure_count + unit_test_report(name, receiver->last.is_cut_off == is_cut_off, "it says whether its text was cut off");
 }
@@ -320,10 +325,10 @@ static int test_error_number(void) {
  */
 static int test_messages(void) {
   struct receiver receiver = {.answer = 0};
-  int failure_count = test_wrong_calls(&receiver);
+  int failure_count = test_wrong_calls(&receiver, "a wrong call while nobody listens");
   struct logger_destination destination = receiver_destination(&receiver, LOGGER_DEBUG);
   failure_count += check_add(&destination, 0, "a receiver for every level");
-  failure_count += test_wrong_calls(&receiver);
+  failure_count += test_wrong_calls(&receiver, "a wrong call while somebody listens");
   failure_count += test_texts(&receiver);
   failure_count += test_failed_text(&receiver);
   failure_count += test_error_number();

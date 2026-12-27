@@ -2,8 +2,8 @@
  * @file logger.h
  * @brief One interface for all messages of a program and its libraries.
  *
- * It is silent until the program names a destination. So a library can log, and
- * still prints nothing by itself.
+ * A message goes to every destination that takes its level. Until the program names a
+ * destination, there is none. So a library can log, and still prints nothing by itself.
  *
  * - **Threads:** any thread may log. The program adds and removes destinations
  *   while only one thread runs.

@@ -153,31 +153,48 @@ static int check_line(struct logger_stream target, const struct logger_message *
   size_t expected_length = strlen(expected);
   int is_same = unit_test_stream_holds(target.stream, expected, expected_length);
   int close_status = fclose(target.stream);
-  return unit_test_report("a line of a stream", status == 0 && is_same == 1 && close_status == 0, name);
+  return unit_test_report("a line of a stream", status == 0 && is_same != 0 && close_status == 0, name);
 }
 
 /**
- * Write a message for each level, in both forms, with a time and without.
+ * Write a message of one level in both forms, with a time and without.
+ *
+ * @param int level
+ *   The number of the level.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int check_forms(int level) {
+  const struct logger_stream short_form = {NULL, LOGGER_SHORT, write_fixed_time};
+  const struct logger_stream long_form = {NULL, LOGGER_LONG, write_fixed_time};
+  const struct logger_stream form_without_time = {NULL, LOGGER_LONG, NULL};
+  const struct logger_message message = {(enum logger_level)level, "calibrate", "only 180 of 200 runs finished.", 0};
+
+  // Each line has less than 100 bytes and each name less than 60, so they fit.
+  char expected[BLOCK_SIZE];
+  char name[80];
+  (void)snprintf(expected, sizeof(expected), "%s: only 180 of 200 runs finished.\n", names[level][0]);
+  (void)snprintf(name, sizeof(name), "the short form of level %d", level);
+  int failure_count = check_line(short_form, &message, expected, name);
+  (void)snprintf(expected, sizeof(expected), "2026-12-22 21:05:12 %s calibrate: only 180 of 200 runs finished.\n", names[level][1]);
+  (void)snprintf(name, sizeof(name), "the long form of level %d", level);
+  failure_count += check_line(long_form, &message, expected, name);
+  (void)snprintf(expected, sizeof(expected), "%s calibrate: only 180 of 200 runs finished.\n", names[level][1]);
+  (void)snprintf(name, sizeof(name), "the long form of level %d without a time", level);
+  return failure_count + check_line(form_without_time, &message, expected, name);
+}
+
+/**
+ * Write a message for each level.
  *
  * @return int
  *   The number of tests that failed.
  */
 static int test_forms(void) {
-  const struct logger_stream short_form = {NULL, LOGGER_SHORT, write_fixed_time};
-  const struct logger_stream long_form = {NULL, LOGGER_LONG, write_fixed_time};
-  const struct logger_stream form_without_time = {NULL, LOGGER_LONG, NULL};
   int failure_count = 0;
   for (int level = 0; level < 8; level++) {
-    const struct logger_message message = {(enum logger_level)level, "calibrate", "only 180 of 200 runs finished.", 0};
-
-    // Each line has less than 100 bytes, so it fits.
-    char expected[BLOCK_SIZE];
-    (void)snprintf(expected, sizeof(expected), "%s: only 180 of 200 runs finished.\n", names[level][0]);
-    failure_count += check_line(short_form, &message, expected, "the short form");
-    (void)snprintf(expected, sizeof(expected), "2026-12-22 21:05:12 %s calibrate: only 180 of 200 runs finished.\n", names[level][1]);
-    failure_count += check_line(long_form, &message, expected, "the long form");
-    (void)snprintf(expected, sizeof(expected), "%s calibrate: only 180 of 200 runs finished.\n", names[level][1]);
-    failure_count += check_line(form_without_time, &message, expected, "the long form without a time");
+    failure_count += check_forms(level);
   }
   return failure_count;
 }
@@ -350,7 +367,9 @@ static int check_cut_by_line(const struct cut_case *test) {
 
   const struct logger_stream target = {NULL, LOGGER_SHORT, NULL};
   const struct logger_message message = {LOGGER_WARNING, "tests", text, 0};
-  return check_line(target, &message, expected, test->name);
+  char name[80];
+  (void)snprintf(name, sizeof(name), "%s, where a long line ends", test->name);
+  return check_line(target, &message, expected, name);
 }
 
 /**
