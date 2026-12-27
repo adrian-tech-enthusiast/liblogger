@@ -10,7 +10,7 @@
  * fails or logs something itself.
  *
  * @return int
- *   EXIT_SUCCESS when every test passes; otherwise EXIT_FAILURE.
+ *   EXIT_SUCCESS when every test passed; otherwise EXIT_FAILURE.
  */
 int run_destination_unit_tests(void);
 

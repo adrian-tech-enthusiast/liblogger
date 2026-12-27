@@ -1,15 +1,15 @@
 /**
  * @file stream_unit_tests.h
- * @brief The tests of the lines that a stream gets.
+ * @brief The tests of a stream.
  */
 #ifndef STREAM_UNIT_TESTS_H
 #define STREAM_UNIT_TESTS_H
 
 /**
- * Test the lines that a stream gets, and the disk that is full.
+ * Test a stream that can't be used, one that changes, and a disk that is full.
  *
  * @return int
- *   EXIT_SUCCESS when every test passes; otherwise EXIT_FAILURE.
+ *   EXIT_SUCCESS when every test passed; otherwise EXIT_FAILURE.
  */
 int run_stream_unit_tests(void);
 
