@@ -78,6 +78,22 @@ static int fail_time(char *text, size_t size) {
 }
 
 /**
+ * Fail as fail_time() does, and say it with a number below 0.
+ *
+ * @param char *text
+ *   Gets something that isn't a time.
+ * @param size_t size
+ *   The room.
+ *
+ * @return int
+ *   -1.
+ */
+static int fail_time_below_zero(char *text, size_t size) {
+  int status = fail_time(text, size);
+  return -status;
+}
+
+/**
  * Write no time, and say that all went well.
  *
  * @param char *text
@@ -228,10 +244,12 @@ static int test_forms(void) {
 static int test_times(void) {
   const struct logger_message message = {LOGGER_INFO, "tests", "a text", 0};
   const struct logger_stream failing = {NULL, LOGGER_LONG, fail_time};
+  const struct logger_stream failing_below_zero = {NULL, LOGGER_LONG, fail_time_below_zero};
   const struct logger_stream empty = {NULL, LOGGER_LONG, write_no_time};
   const struct logger_stream with_tab = {NULL, LOGGER_LONG, write_time_with_tab};
   const struct logger_stream endless = {NULL, LOGGER_LONG, fill_time};
   int failure_count = check_line(failing, &message, "INFO tests: a text\n", "a time that fails is left out");
+  failure_count += check_line(failing_below_zero, &message, "INFO tests: a text\n", "a time that fails with -1 is left out too");
   failure_count += check_line(empty, &message, "INFO tests: a text\n", "an empty time is left out");
   failure_count += check_line(with_tab, &message, "21:05 12 INFO tests: a text\n", "a tab in the time becomes a space");
 
