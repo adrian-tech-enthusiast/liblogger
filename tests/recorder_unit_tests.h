@@ -2,6 +2,7 @@
  * @file recorder_unit_tests.h
  * @brief The tests of the recorder that keeps messages for a test.
  */
+
 #ifndef RECORDER_UNIT_TESTS_H
 #define RECORDER_UNIT_TESTS_H
 

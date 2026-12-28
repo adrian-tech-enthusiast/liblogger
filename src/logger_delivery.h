@@ -2,6 +2,7 @@
  * @file logger_delivery.h
  * @brief What logger.c calls to deliver a message, and to count one that got lost.
  */
+
 #ifndef LOGGER_DELIVERY_H
 #define LOGGER_DELIVERY_H
 

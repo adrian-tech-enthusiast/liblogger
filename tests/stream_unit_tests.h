@@ -2,6 +2,7 @@
  * @file stream_unit_tests.h
  * @brief The tests of a stream.
  */
+
 #ifndef STREAM_UNIT_TESTS_H
 #define STREAM_UNIT_TESTS_H
 
