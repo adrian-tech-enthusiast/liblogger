@@ -111,6 +111,26 @@ static int fill_time(char *text, size_t size) {
 }
 
 /**
+ * Write a time only into a block whose bytes are all 0, as the header promises.
+ *
+ * @param char *text
+ *   Gets the time.
+ * @param size_t size
+ *   The room.
+ *
+ * @return int
+ *   0, or 1 when a byte isn't 0, or when the time can't be written.
+ */
+static int write_time_over_zeros(char *text, size_t size) {
+  for (size_t i = 0; i < size; i++) {
+    if (text[i] != '\0') {
+      return 1;
+    }
+  }
+  return write_fixed_time(text, size);
+}
+
+/**
  * Write a message as the destination of a stream does.
  *
  * @param const struct logger_message *message
@@ -219,7 +239,10 @@ static int test_times(void) {
   char expected[BLOCK_SIZE];
   (void)snprintf(expected, sizeof(expected), "%.63s INFO tests: a text\n", "999999999999999999999999999999999999999999999999999999999999999999");
   failure_count += check_line(endless, &message, expected, "a time without an end gets one");
-  return failure_count;
+
+  // The last time has left its letters where the next one gets its room.
+  const struct logger_stream over_zeros = {.stream = NULL, .form = LOGGER_LONG, .write_time = write_time_over_zeros};
+  return failure_count + check_line(over_zeros, &message, "2026-12-22 21:05:12 INFO tests: a text\n", "the room of a time holds only zeros before");
 }
 
 /**
@@ -433,6 +456,7 @@ static int test_lengths(void) {
   failure_count += check_long_text(1004, 1, 1004, " [cut off]", "the mark fits exactly");
   failure_count += check_long_text(1005, 1, 1004, " [cut off]", "the mark takes the place of the last letter");
   failure_count += check_long_text(0, 0, 0, "", "an empty text");
+  failure_count += check_long_text(0, 1, 0, " [cut off]", "an empty text that the caller cut off");
   return failure_count;
 }
 

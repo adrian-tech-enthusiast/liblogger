@@ -1,0 +1,27 @@
+/**
+ * @file logger_checks.c
+ * @brief What several groups of tests ask the library: whether a destination is added or
+ *   removed, and how many messages get lost.
+ */
+
+#include <test.h>
+#include "logger_checks.h"
+
+/** {@inheritdoc} */
+int check_add(const struct logger_destination *destination, int expected_status, const char *name) {
+  int status = logger_add_destination(destination);
+  return unit_test_report("logger_add_destination()", status == expected_status, name);
+}
+
+/** {@inheritdoc} */
+int check_remove(const struct logger_destination *destination, int expected_status, const char *name) {
+  int status = logger_remove_destination(destination);
+  return unit_test_report("logger_remove_destination()", status == expected_status, name);
+}
+
+/** {@inheritdoc} */
+size_t count_lost(enum logger_level level) {
+  size_t lost_before = logger_lost_count();
+  logger_log(level, "tests", "a text");
+  return logger_lost_count() - lost_before;
+}

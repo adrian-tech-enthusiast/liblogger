@@ -3,6 +3,7 @@
  * @brief The tests of the recorder that keeps messages for a test.
  */
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <test.h>
@@ -119,6 +120,107 @@ static int test_refused_start(void) {
 }
 
 /**
+ * Two recorders that a destination wants to stop and to start.
+ */
+struct recorder_switcher {
+
+  /**
+   * The one that runs already.
+   *
+   * @var struct logger_recorder running.
+   */
+  struct logger_recorder running;
+
+  /**
+   * The one that doesn't run yet.
+   *
+   * @var struct logger_recorder late.
+   */
+  struct logger_recorder late;
+
+  /**
+   * What logger_recorder_stop() gave.
+   *
+   * @var int stop_status.
+   */
+  int stop_status;
+
+  /**
+   * What logger_recorder_start() gave.
+   *
+   * @var int start_status.
+   */
+  int start_status;
+};
+
+/**
+ * Take a message, and try to stop a recorder and to start another one.
+ *
+ * @param const struct logger_message *message
+ *   Not used.
+ * @param void *context
+ *   The struct recorder_switcher.
+ *
+ * @return int
+ *   0.
+ */
+static int switch_recorders(const struct logger_message *message, void *context) {
+  struct recorder_switcher *switcher = context;
+  (void)message;
+  switcher->stop_status = logger_recorder_stop(&switcher->running);
+  switcher->start_status = logger_recorder_start(&switcher->late);
+  return 0;
+}
+
+/**
+ * Stop a recorder and start another one from inside a destination. Both are refused, and the
+ * first one goes on.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_calls_from_inside(void) {
+  struct recorder_switcher switcher = {.stop_status = 0, .start_status = 0};
+  const struct logger_destination destination = {.write_message = switch_recorders, .context = &switcher, .lowest_level = LOGGER_DEBUG};
+  int start_status = logger_recorder_start(&switcher.running);
+  int add_status = logger_add_destination(&destination);
+  int failure_count = unit_test_report("inside of a destination", start_status == 0 && add_status == 0, "a recorder and a destination behind it are there");
+  logger_log(LOGGER_INFO, "tests", "first");
+  failure_count += unit_test_report("inside of a destination", switcher.stop_status == 1, "a recorder can't stop");
+  failure_count += unit_test_report("inside of a destination", switcher.start_status == 1, "a recorder can't start");
+  int remove_status = logger_remove_destination(&destination);
+  logger_log(LOGGER_INFO, "tests", "second");
+  failure_count += check_taken(&switcher.running, "INFO tests: first\nINFO tests: second\n", "the recorder that couldn't stop goes on");
+  const char *messages = logger_recorder_take(&switcher.late);
+  failure_count += unit_test_text("the recorder that couldn't start says so", messages, NOT_RUNNING);
+  int stop_status = logger_recorder_stop(&switcher.running);
+  return failure_count + unit_test_report("inside of a destination", remove_status == 0 && stop_status == 0, "the program can remove both after the message");
+}
+
+/**
+ * Record a message that is longer than a line, and an empty one that the caller cut off.
+ *
+ * @param struct logger_recorder *recorder
+ *   The recorder, which runs and is empty.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_cut_lines(struct logger_recorder *recorder) {
+  char text[2 * LOGGER_LINE_SIZE];
+  memset(text, 'x', sizeof(text));
+  text[sizeof(text) - 1] = '\0';
+  logger_log(LOGGER_INFO, "tests", text);
+
+  // "INFO tests: " has 12 letters, the mark 10, and the line feed is one more.
+  char expected[LOGGER_LINE_SIZE + 1];
+  (void)snprintf(expected, sizeof(expected), "INFO tests: %.1001s [cut off]\n", text);
+  int failure_count = check_taken(recorder, expected, "a line of a recorder is cut at 1,024 bytes too");
+  logger_log_formatted(LOGGER_INFO, "tests", "", 6);
+  return failure_count + check_taken(recorder, "INFO tests:  [cut off]\n", "of a text that was cut off, nothing is left");
+}
+
+/**
  * Call each function without a recorder.
  *
  * @return int
@@ -206,10 +308,12 @@ int run_recorder_unit_tests(void) {
   failure_count += test_messages(&recorder);
   failure_count += test_second_calls(&recorder);
   failure_count += test_stopped(&recorder);
+  failure_count += test_cut_lines(&recorder);
   failure_count += test_full(&recorder);
   int stop_status = logger_recorder_stop(&recorder);
   failure_count += unit_test_report("logger_recorder_stop()", stop_status == 0, "it stops at the end");
   failure_count += test_refused_start();
+  failure_count += test_calls_from_inside();
   failure_count += test_no_recorder();
   return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

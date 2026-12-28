@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <test.h>
 #include "../include/logger.h"
+#include "logger_checks.h"
 #include "receiver.h"
 #include "stream_unit_tests.h"
 
@@ -71,6 +72,30 @@ static int test_stream_that_changes(void) {
   size_t lost_count = count_lost(LOGGER_ERROR);
   failure_count += unit_test_report("logger_stream_destination()", lost_count == 1, "a message counts as lost when the stream is gone");
   return failure_count + check_remove(&destination, 0, "a stream that is gone");
+}
+
+/**
+ * Change the form of a stream between two messages.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_form_that_changes(void) {
+  struct logger_stream target = {.stream = tmpfile(), .form = LOGGER_LONG, .write_time = NULL};
+  if (target.stream == NULL) {
+    return unit_test_report("a form that changes", 0, "a file for two lines");
+  }
+  struct logger_destination destination = logger_stream_destination(&target, LOGGER_NOTICE);
+  int failure_count = check_add(&destination, 0, "a stream whose form changes");
+  logger_log(LOGGER_NOTICE, "tests", "first");
+  target.form = LOGGER_SHORT;
+  logger_log(LOGGER_NOTICE, "tests", "second");
+  static const char expected[] = "NOTICE tests: first\nNotice: second\n";
+  int is_same = unit_test_stream_holds(target.stream, expected, sizeof(expected) - 1);
+  failure_count += unit_test_report("a form that changes", is_same != 0, "each message takes the form that the stream has then");
+  failure_count += check_remove(&destination, 0, "the stream whose form changed");
+  int close_status = fclose(target.stream);
+  return failure_count + unit_test_report("a form that changes", close_status == 0, "the file is closed");
 }
 
 /**
@@ -176,6 +201,7 @@ static int test_old_error(void) {
 int run_stream_unit_tests(void) {
   int failure_count = test_refused_streams();
   failure_count += test_stream_that_changes();
+  failure_count += test_form_that_changes();
   failure_count += test_full_disk(_IOFBF, "a full disk, and a stream with a buffer");
   failure_count += test_full_disk(_IONBF, "a full disk, and a stream without one");
   failure_count += test_old_error();
