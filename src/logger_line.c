@@ -171,7 +171,8 @@ static void line_replace_controls(struct logger_line *line) {
  *   Its first byte.
  *
  * @return size_t
- *   1 to 4. 1 also for a byte that can't be the first one.
+ *   1 to 4. 1 also for 80 to bf, which only stand behind a first byte. No letter begins with
+ *   c0, c1 or f5 to ff either: they get the number of the bytes beside them, 2 or 4.
  */
 static size_t letter_size(unsigned char first_byte) {
   if (first_byte >= 0xf0) {

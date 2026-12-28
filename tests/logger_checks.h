@@ -1,0 +1,54 @@
+/**
+ * @file logger_checks.h
+ * @brief What several groups of tests ask the library: whether a destination is added or
+ *   removed, and how many messages get lost.
+ */
+
+#ifndef LOGGER_CHECKS_H
+#define LOGGER_CHECKS_H
+
+#include <stddef.h>
+#include "../include/logger.h"
+
+/**
+ * Check what logger_add_destination() gives.
+ *
+ * @param const struct logger_destination *destination
+ *   The destination, or NULL.
+ * @param int expected_status
+ *   0 or 1.
+ * @param const char *name
+ *   What is checked.
+ *
+ * @return int
+ *   0 when it is the expected status; otherwise 1.
+ */
+int check_add(const struct logger_destination *destination, int expected_status, const char *name);
+
+/**
+ * Check what logger_remove_destination() gives.
+ *
+ * @param const struct logger_destination *destination
+ *   The destination, or NULL.
+ * @param int expected_status
+ *   0 or 1.
+ * @param const char *name
+ *   What is checked.
+ *
+ * @return int
+ *   0 when it is the expected status; otherwise 1.
+ */
+int check_remove(const struct logger_destination *destination, int expected_status, const char *name);
+
+/**
+ * Log one message, and count how often it gets lost.
+ *
+ * @param enum logger_level level
+ *   Its level.
+ *
+ * @return size_t
+ *   What logger_lost_count() gives more than before.
+ */
+size_t count_lost(enum logger_level level);
+
+#endif // LOGGER_CHECKS_H

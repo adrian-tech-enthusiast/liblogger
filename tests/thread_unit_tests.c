@@ -10,7 +10,7 @@
 #include <threads.h>
 #include <test.h>
 #include "../include/logger.h"
-#include "receiver.h"
+#include "logger_checks.h"
 #include "thread_unit_tests.h"
 
 /**
@@ -41,13 +41,6 @@ struct meeting {
   atomic_int message_count;
 
   /**
-   * 1 once the first thread has logged its message.
-   *
-   * @var atomic_int is_first_done.
-   */
-  atomic_int is_first_done;
-
-  /**
    * 1 once the second thread has logged its message.
    *
    * @var atomic_int is_second_done.
@@ -56,8 +49,7 @@ struct meeting {
 };
 
 /**
- * Take a message. The first one stays here until the other thread has logged its
- * own.
+ * Take a message. The first one stays here until the other thread has logged its own.
  *
  * @param const struct logger_message *message
  *   Not used.
@@ -65,45 +57,32 @@ struct meeting {
  *   The struct meeting.
  *
  * @return int
- *   0.
+ *   0. 1 for the first message when the other thread never logged.
  */
 static int wait_for_second(const struct logger_message *message, void *context) {
   struct meeting *meeting = context;
   (void)message;
   int count_before = atomic_fetch_add(&meeting->message_count, 1);
-  while (count_before == 0 && atomic_load(&meeting->is_second_done) == 0) {
-    thrd_yield();
+  if (count_before > 0) {
+    return 0;
   }
-  return 0;
+  int is_second_done = unit_test_wait_for(&meeting->is_second_done, 1);
+  return is_second_done == 0;
 }
 
 /**
  * Log the message of the first thread.
  *
  * @param void *argument
- *   The struct meeting.
+ *   Not used.
  *
  * @return int
  *   0.
  */
 static int log_first(void *argument) {
-  struct meeting *meeting = argument;
+  (void)argument;
   logger_log(LOGGER_INFO, "tests", "a text");
-  atomic_store(&meeting->is_first_done, 1);
   return 0;
-}
-
-/**
- * Wait until the first thread is inside the destination, or done: its message may have
- * gone nowhere.
- *
- * @param struct meeting *meeting
- *   The meeting.
- */
-static void wait_for_first(struct meeting *meeting) {
-  while (atomic_load(&meeting->message_count) == 0 && atomic_load(&meeting->is_first_done) == 0) {
-    thrd_yield();
-  }
 }
 
 /**
@@ -112,20 +91,20 @@ static void wait_for_first(struct meeting *meeting) {
  * @param struct meeting *meeting
  *   The context of the destination.
  *
- * @return size_t
- *   How many messages got lost. 1 also when the other thread can't start.
+ * @return int
+ *   1 when the other thread was there, and has ended; otherwise 0.
  */
-static size_t count_lost_at_meeting(struct meeting *meeting) {
+static int meet_first(struct meeting *meeting) {
   thrd_t first;
-  int start_status = thrd_create(&first, log_first, meeting);
+  int start_status = thrd_create(&first, log_first, NULL);
   if (start_status != thrd_success) {
-    return 1;
+    return 0;
   }
-  wait_for_first(meeting);
-  size_t lost_count = count_lost(LOGGER_INFO);
+  int is_first_inside = unit_test_wait_for(&meeting->message_count, 1);
+  logger_log(LOGGER_INFO, "tests", "a text");
   atomic_store(&meeting->is_second_done, 1);
   int join_status = thrd_join(first, NULL);
-  return (join_status == thrd_success) ? lost_count : 1;
+  return is_first_inside != 0 && join_status == thrd_success;
 }
 
 /**
@@ -136,11 +115,14 @@ static size_t count_lost_at_meeting(struct meeting *meeting) {
  *   The number of tests that failed.
  */
 static int test_meeting(void) {
-  struct meeting meeting = {.message_count = 0, .is_first_done = 0, .is_second_done = 0};
-  struct logger_destination destination = {wait_for_second, &meeting, LOGGER_INFO};
+  struct meeting meeting = {.message_count = 0, .is_second_done = 0};
+  const struct logger_destination destination = {.write_message = wait_for_second, .context = &meeting, .lowest_level = LOGGER_INFO};
   int failure_count = check_add(&destination, 0, "a destination where two threads meet");
-  size_t lost_count = count_lost_at_meeting(&meeting);
+  size_t lost_before = logger_lost_count();
+  int have_met = meet_first(&meeting);
+  size_t lost_count = logger_lost_count() - lost_before;
   int message_count = atomic_load(&meeting.message_count);
+  failure_count += unit_test_report("two threads", have_met != 0, "one is inside the destination while the other one logs");
   failure_count += unit_test_report("two threads", message_count == 2 && lost_count == 0, "a message arrives while another thread is inside the destination");
   return failure_count + check_remove(&destination, 0, "the destination where two threads meet");
 }

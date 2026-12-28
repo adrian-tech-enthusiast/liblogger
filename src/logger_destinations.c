@@ -7,8 +7,8 @@
 #include "logger_destinations.h"
 
 /**
- * The destinations, in the order in which they were added. They only change
- * while one thread runs.
+ * The destinations, in the order in which they were added. They have no lock: the program
+ * changes them while no other thread logs.
  */
 static const struct logger_destination *destinations[LOGGER_DESTINATION_LIMIT] = {NULL};
 
@@ -20,7 +20,7 @@ static size_t destination_count = 0;
 /**
  * 1 while this thread hands a message to the destinations.
  */
-static _Thread_local int is_held = 0;
+static _Thread_local int is_delivering = 0;
 
 /** {@inheritdoc} */
 int logger_internal_is_level(enum logger_level level) {
@@ -56,17 +56,17 @@ const struct logger_destination* logger_internal_next_destination(enum logger_le
 }
 
 /** {@inheritdoc} */
-int logger_internal_hold_destinations(void) {
-  if (is_held != 0) {
+int logger_internal_enter_delivery(void) {
+  if (is_delivering != 0) {
     return 1;
   }
-  is_held = 1;
+  is_delivering = 1;
   return 0;
 }
 
 /** {@inheritdoc} */
-void logger_internal_release_destinations(void) {
-  is_held = 0;
+void logger_internal_leave_delivery(void) {
+  is_delivering = 0;
 }
 
 /**
@@ -124,7 +124,7 @@ static void remove_destination_at(size_t index) {
 
 /** {@inheritdoc} */
 int logger_add_destination(const struct logger_destination *destination) {
-  if (is_held != 0 || !destination_is_valid(destination)) {
+  if (is_delivering != 0 || !destination_is_valid(destination)) {
     return 1;
   }
   if (logger_internal_has_destination(destination) || destination_count == LOGGER_DESTINATION_LIMIT) {
@@ -148,7 +148,7 @@ int logger_is_on(enum logger_level level) {
 /** {@inheritdoc} */
 int logger_remove_destination(const struct logger_destination *destination) {
   size_t index = find_destination(destination);
-  if (is_held != 0 || index == destination_count) {
+  if (is_delivering != 0 || index == destination_count) {
     return 1;
   }
   remove_destination_at(index);

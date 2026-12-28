@@ -1,7 +1,8 @@
 /**
  * @file logger_destinations.h
- * @brief What the other files ask the list of destinations: logger_delivery.c who takes a
- *   level, and logger_recorder.c whether its own destination is there.
+ * @brief What the other files ask the list of destinations: logger.c whether a level is one of
+ *   the eight, logger_delivery.c who takes it, and logger_recorder.c whether its own
+ *   destination is there.
  */
 
 #ifndef LOGGER_DESTINATIONS_H
@@ -35,20 +36,20 @@ int logger_internal_is_level(enum logger_level level);
 const struct logger_destination* logger_internal_next_destination(enum logger_level level, size_t *place);
 
 /**
- * Hold the list as it is while a message goes to its destinations. Until
- * logger_internal_release_destinations(), a destination on this thread can't add or
- * remove one: the next one would miss the message.
+ * Mark that this thread hands a message to the destinations. Until
+ * logger_internal_leave_delivery(), a destination that it calls can't add or remove one: the
+ * next one would miss the message. The mark says nothing to other threads.
  *
  * @return int
- *   0 when the list is held. 1 when this thread holds it already, because a destination
- *   logs a message itself.
+ *   0 when the delivery can begin. 1 when this thread is inside of one already, because a
+ *   destination logs a message itself.
  */
-int logger_internal_hold_destinations(void);
+int logger_internal_enter_delivery(void);
 
 /**
- * Let the list change again.
+ * Take the mark of logger_internal_enter_delivery() away.
  */
-void logger_internal_release_destinations(void);
+void logger_internal_leave_delivery(void);
 
 /**
  * Tell whether a destination is in the list.

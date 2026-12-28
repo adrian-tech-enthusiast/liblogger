@@ -9,6 +9,7 @@
 #include <test.h>
 #include "../include/logger.h"
 #include "destination_unit_tests.h"
+#include "logger_checks.h"
 #include "receiver.h"
 
 /**

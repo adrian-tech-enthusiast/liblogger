@@ -11,6 +11,7 @@
 #include <test.h>
 #include "../include/logger.h"
 #include "log_unit_tests.h"
+#include "logger_checks.h"
 #include "receiver.h"
 
 /**
@@ -304,17 +305,25 @@ static int test_failed_text(const struct receiver *receiver) {
 }
 
 /**
- * Log while errno holds an error. The receiver changes it.
+ * Log with each function while errno holds an error. The receiver changes it.
  *
  * @return int
- *   0 when errno is as it was; otherwise 1.
+ *   The number of tests that failed.
  */
 static int test_error_number(void) {
   errno = EACCES;
   logger_log(LOGGER_NOTICE, "tests", "a text");
-  int error_number = errno;
+  int after_text = errno;
+  errno = EACCES;
+  logger_log_formatted(LOGGER_NOTICE, "tests", "a text", 6);
+  int after_formatted = errno;
+  errno = EACCES;
+  logger_log_formatted(LOGGER_NOTICE, "tests", "a text", -1);
+  int after_failed = errno;
   errno = 0;
-  return unit_test_report("logger_log()", error_number == EACCES, "errno is as it was before");
+  int failure_count = unit_test_report("logger_log()", after_text == EACCES, "errno is as it was before");
+  failure_count += unit_test_report("logger_log_formatted()", after_formatted == EACCES, "errno is as it was before");
+  return failure_count + unit_test_report("logger_log_formatted()", after_failed == EACCES, "errno is as it was before, also after a negative length");
 }
 
 /**

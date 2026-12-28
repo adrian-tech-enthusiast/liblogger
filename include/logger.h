@@ -5,8 +5,9 @@
  * A message goes to every destination that takes its level. Until the program names a
  * destination, there is none. So a library can log, and still prints nothing by itself.
  *
- * - **Threads:** any thread may log. The program adds and removes destinations
- *   while only one thread runs.
+ * - **Threads:** any thread may log. The program adds and removes a destination while
+ *   no other thread logs, calls logger_is_on(), adds or removes: the list of the
+ *   destinations has no lock.
  * - **A log call never fails for its caller,** and errno stays as it was. What
  *   gets lost is counted, see logger_lost_count().
  * - **Not in a signal handler:** a destination may write to a stream, and that
@@ -135,19 +136,22 @@ struct logger_message {
  * destination takes its level. The function can't add or remove a destination
  * either.
  *
+ * It has to return. After a longjmp() out of it, every later message of that thread is
+ * lost.
+ *
  * @param const struct logger_message *message
  *   The message.
  * @param void *context
  *   The context of the destination.
  *
  * @return int
- *   0, or 1 when the message is lost.
+ *   0, or any other number when the message is lost.
  */
 typedef int (*logger_write_function)(const struct logger_message *message, void *context);
 
 /**
- * Where messages go. The program owns it: the logger keeps its address, so it
- * has to stay as it is until logger_remove_destination().
+ * Where messages go. The program owns it: the logger keeps its address, so it has to
+ * stay in its place, and as it is, until logger_remove_destination().
  */
 struct logger_destination {
 
@@ -187,12 +191,13 @@ struct logger_destination {
  * it can't use gmtime(), which has one hidden block for all of them.
  *
  * @param char *text
- *   Gets the text. All its bytes are 0 before.
+ *   Gets the text. All its bytes are 0 before. A time that fills them all loses its last
+ *   byte, and the line doesn't say so.
  * @param size_t size
  *   The room, LOGGER_TIME_SIZE.
  *
  * @return int
- *   0, or 1 when there is no time. Then the line has none.
+ *   0, or any other number when there is no time. Then the line has none.
  */
 typedef int (*logger_time_function)(char *text, size_t size);
 
@@ -214,7 +219,8 @@ enum logger_form {
 
 /**
  * A stream for messages, see logger_stream_destination(). The program owns it, and it
- * has to stay in its place until logger_remove_destination().
+ * has to stay in its place until logger_remove_destination(). Each message reads its
+ * fields again, so the program can change them while no other thread logs.
  */
 struct logger_stream {
 
@@ -259,8 +265,9 @@ struct logger_stream {
 void logger_log(enum logger_level level, const char *source, const char *text);
 
 /**
- * Send a message whose text snprintf() built. The caller hands over what snprintf()
- * gave, and doesn't have to check it:
+ * Send a message whose text snprintf() has written already: this function formats
+ * nothing. With the number that snprintf() returned, it sees by itself whether the text
+ * was cut off, or could not be written:
  *
  *   int length = snprintf(text, sizeof(text), "only %d runs finished.", count);
  *   logger_log_formatted(LOGGER_WARNING, "calibrate", text, length);
@@ -274,10 +281,15 @@ void logger_log(enum logger_level level, const char *source, const char *text);
  * @param const char *text
  *   The text.
  * @param int length
- *   What snprintf() gave, and nothing else: it isn't the size of the text's array.
- *   When it is larger than the length of the text, the text was cut off, and the
- *   message says so. When it is negative, snprintf() failed. Then nobody reads the
- *   text, and the message says that it could not be written.
+ *   The number that snprintf() returned: how long the whole text is, also when the array
+ *   had no room for all of it.
+ *
+ *   - When it is larger than the length of the text, the message says that the text was
+ *     cut off.
+ *   - When it is negative, snprintf() failed. Then nobody reads the text, and the message
+ *     says that it could not be written.
+ *   - The compiler doesn't notice another number. sizeof(text) calls every text cut off,
+ *     and strlen(text) none.
  */
 void logger_log_formatted(enum logger_level level, const char *source, const char *text, int length);
 
@@ -307,8 +319,8 @@ int logger_is_on(enum logger_level level);
  *
  * @return int
  *   0 when it is added. 1 when it is NULL, has no function or an unknown level,
- *   when it is there already, when there are LOGGER_DESTINATION_LIMIT, or when
- *   the function of a destination asks for it.
+ *   when it is there already, when there are LOGGER_DESTINATION_LIMIT, or when the
+ *   call comes from inside the function of a destination.
  */
 int logger_add_destination(const struct logger_destination *destination);
 
@@ -319,8 +331,8 @@ int logger_add_destination(const struct logger_destination *destination);
  *   The one that was added, by its address.
  *
  * @return int
- *   0 when it is removed. 1 when it wasn't there, or when the function of a
- *   destination asks for it: the next one would miss the message.
+ *   0 when it is removed. 1 when it wasn't there, or when the call comes from inside the
+ *   function of a destination: the next one would miss the message.
  */
 int logger_remove_destination(const struct logger_destination *destination);
 
@@ -348,6 +360,8 @@ size_t logger_lost_count(void);
  *   " [cut off]". The cut never stands in the middle of a letter of UTF-8.
  * - **A disk that fills up can leave half a line.** The next message that goes
  *   through stands right behind it.
+ * - **A pipe whose reader is gone ends the program,** with the signal SIGPIPE of POSIX.
+ *   When the program ignores this signal, the message counts as lost.
  * - **Without a buffer, each lost message counts.** stderr has none, and
  *   setvbuf(stream, NULL, _IONBF, 0) takes it from a file. That costs no time,
  *   because each line is flushed anyway. With a buffer, the flush of one thread

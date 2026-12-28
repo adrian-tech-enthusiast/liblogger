@@ -25,8 +25,9 @@
 #include "logger.h"
 
 /**
- * The bytes of all lines that a recorder can keep, with the last one below. It is
- * enough for three of the longest lines, or for many short ones.
+ * The bytes of a recorder's text. 64 of them stay free for the line that says how many
+ * messages are missing. The others are enough for three of the longest lines, or for many
+ * short ones.
  */
 #define LOGGER_RECORDER_SIZE 4096
 
@@ -73,7 +74,8 @@ struct logger_recorder {
  *
  * @return int
  *   0 when it runs. 1 when it is NULL, or runs already: then its lines stay. Also 1
- *   when logger_add_destination() refuses one more destination.
+ *   when logger_add_destination() refuses it: there are LOGGER_DESTINATION_LIMIT already,
+ *   or the call comes from inside the function of a destination.
  */
 int logger_recorder_start(struct logger_recorder *recorder);
 
@@ -105,8 +107,8 @@ const char* logger_recorder_take(struct logger_recorder *recorder);
  *   The recorder.
  *
  * @return int
- *   0 when it is stopped. 1 when it is NULL, or didn't run, or when the function of a
- *   destination asks for it: the recorder goes on then.
+ *   0 when it is stopped. 1 when it is NULL, or didn't run. Also 1 when the call comes from
+ *   inside the function of a destination: the recorder goes on then.
  */
 int logger_recorder_stop(struct logger_recorder *recorder);
 

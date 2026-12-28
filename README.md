@@ -19,7 +19,7 @@ from [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424), and the one shared inte
   file.
 - **A log call never fails for its caller,** and `errno` stays as it was. What gets lost is counted.
 - **A text that was cut off says so,** and nobody has to check it: you hand over what `snprintf()`
-  gave. The cut never stands in the middle of a letter of UTF-8.
+  returned. The cut never stands in the middle of a letter of UTF-8.
 - **A recorder for your tests:** it keeps the messages as text, so one comparison shows what a
   program said.
 - **Any thread may log.** One line is one write, so the lines of two threads never mix.
@@ -78,11 +78,21 @@ the library yourself, clone the repository, run `.github/build.sh`, and then
 #include <stdlib.h>
 #include <logger.h>
 
+// The logger keeps the address of both, so they are static: a local variable is gone when
+// start_logging() returns, and the first message could crash the program.
+static struct logger_stream stream;
+static struct logger_destination screen;
+
+// Send warnings, errors and everything above to the screen, in the short form.
+static int start_logging(void) {
+  stream.stream = stderr;
+  stream.form = LOGGER_SHORT;
+  screen = logger_stream_destination(&stream, LOGGER_WARNING);
+  return logger_add_destination(&screen);
+}
+
 int main(void) {
-  // Warnings, errors and everything above, in the short form.
-  struct logger_stream stream = {.stream = stderr, .form = LOGGER_SHORT};
-  struct logger_destination screen = logger_stream_destination(&stream, LOGGER_WARNING);
-  if (logger_add_destination(&screen) != 0) {
+  if (start_logging() != 0) {
     fprintf(stderr, "Error: the destination was refused.\n");
     return EXIT_FAILURE;
   }
@@ -288,12 +298,17 @@ A smaller number is more important.
 
 ### Good to know
 
-- **A destination stays yours.** The logger keeps its address, so it has to stay as it is until
-  `logger_remove_destination()`. The same is true for its `struct logger_stream`, and you close its
-  file only after that. Add and remove destinations while only one thread runs.
-- **Your function** can be called by several threads at once. It returns 0, or 1 when the message is
-  lost. What it logs itself goes nowhere, because it would call itself without end. It counts as
-  lost when a destination takes its level. Your function can't add or remove a destination.
+- **A destination stays yours.** The logger keeps its address, so it has to stay in its place, and
+  as it is, until `logger_remove_destination()`. Its `struct logger_stream` has to stay in its place
+  too, and you close the file only after that. You can change the fields of the stream while no
+  other thread logs.
+- **Add and remove a destination** while no other thread logs, calls `logger_is_on()`, adds or
+  removes: the list of the destinations has no lock.
+- **Your function** can be called by several threads at once. It returns 0, or any other number when
+  the message is lost. What it logs itself goes nowhere, because it would call itself without end.
+  It counts as lost when a destination takes its level. Your function can't add or remove a
+  destination. And it has to return: after a `longjmp()` out of it, every later message of that
+  thread is lost.
 - **In a loop that runs often,** ask `logger_is_on()` first. Otherwise `snprintf()` builds a text
   that nobody wants.
 - **Never log in a signal handler:** a destination may write to a stream, and that isn't allowed
@@ -304,11 +319,16 @@ A smaller number is more important.
   takes it from a file, as in the example above. That costs no time, because each line is flushed
   anyway.
 - **A message is one line of a stream.** Each control character in it becomes a space, or two when
-  UTF-8 has two bytes for it. A line of more than 1,024 bytes ends with ` [cut off]`.
-- **The length of `logger_log_formatted()`** is what `snprintf()` gave, and not the size of your
-  array.
+  UTF-8 has two bytes for it. A line of more than 1,024 bytes ends with ` [cut off]`. Only the time
+  is cut without this mark, when it has more than 63 bytes.
+- **`logger_log_formatted()` formats nothing.** It takes the text that `snprintf()` has written, and
+  the number that `snprintf()` returned. The compiler doesn't notice another number: `sizeof(text)`
+  calls every text cut off, and `strlen(text)` none.
 - **A disk that fills up can leave half a line.** The next message that goes through stands right
   behind it.
+- **A pipe whose reader is gone ends the program,** with the signal `SIGPIPE` of POSIX, as when
+  somebody closes the program behind a `|`. When your program ignores this signal, the message
+  counts as lost.
 
 ### Compiling
 
@@ -332,7 +352,7 @@ Each function is described in [`include/logger.h`](include/logger.h), and the re
 | Function | What it does |
 |---|---|
 | `logger_log()` | sends a message to each destination that takes its level |
-| `logger_log_formatted()` | sends a message whose text `snprintf()` built |
+| `logger_log_formatted()` | sends a message whose text `snprintf()` has written |
 | `logger_is_on()` | tells whether anybody listens at a level |
 | `logger_add_destination()` | adds a `struct logger_destination` |
 | `logger_remove_destination()` | removes it |
@@ -349,7 +369,7 @@ The compiler finds each place, because every call has another name or another nu
 | Version 1 | Version 2 |
 |---|---|
 | `logger_log(level, source, text, 0)` | `logger_log(level, source, text)` |
-| `logger_log(level, source, text, length)` with what `snprintf()` gave | `logger_log_formatted(level, source, text, length)` |
+| `logger_log(level, source, text, length)` with what `snprintf()` returned | `logger_log_formatted(level, source, text, length)` |
 | `logger_add()` | `logger_add_destination()` |
 | `logger_remove()` | `logger_remove_destination()` |
 | `{logger_write_to_stream, &stream, level}` | `logger_stream_destination(&stream, level)` |
@@ -363,8 +383,9 @@ What a call does is different in these cases:
   of one.
 - **The control characters from U+0080 to U+009F** become spaces too. Some terminals take them as a
   command.
-- **A size in the place of the length,** as in `sizeof(text)`, was an easy mistake in version 1: it
-  printed ` [cut off]` behind a whole text. Look at each call that you change.
+
+One mistake is as easy as in version 1: a size in the place of the length, as in `sizeof(text)`. It
+prints ` [cut off]` behind a whole text. Look at each call that you change.
 
 If your tests have a destination of their own that keeps the messages, a `struct logger_recorder`
 can take its place.
@@ -391,10 +412,10 @@ The other three are the two destinations that the library has itself, and the li
 
 So this happens in `logger_log(LOGGER_WARNING, "calibrate", "only 180 of 200 runs finished.")`:
 `logger.c` looks at the level, the source and the text, and asks `logger_is_on()`. When nobody takes
-warnings, the call ends there. Otherwise `logger_delivery.c` holds the list as it is, and goes from
-one destination that takes warnings to the next. It calls the function of each one, and counts the
-message as lost when the answer isn't 0. For a stream, this function is in `logger_stream.c`. It
-lets `logger_line.c` build the line, and writes it with one call.
+warnings, the call ends there. Otherwise `logger_delivery.c` marks that this thread hands out a
+message, and goes from one destination that takes warnings to the next. It calls the function of
+each one, and counts the message as lost when the answer isn't 0. For a stream, this function is in
+`logger_stream.c`. It lets `logger_line.c` build the line, and writes it with one call.
 
 ## Contributing
 
