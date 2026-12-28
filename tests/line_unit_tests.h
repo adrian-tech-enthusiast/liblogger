@@ -2,6 +2,7 @@
  * @file line_unit_tests.h
  * @brief The tests of a line.
  */
+
 #ifndef LINE_UNIT_TESTS_H
 #define LINE_UNIT_TESTS_H
 

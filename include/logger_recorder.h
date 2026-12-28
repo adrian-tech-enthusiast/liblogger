@@ -17,6 +17,7 @@
  *
  * While a recorder runs, only one thread may log.
  */
+
 #ifndef LOGGER_RECORDER_H
 #define LOGGER_RECORDER_H
 

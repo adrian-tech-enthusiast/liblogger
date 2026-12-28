@@ -4,6 +4,7 @@
  *   it, and logger_delivery.c calls its function.
  */
 
+#include <stdio.h>
 #include "../include/logger.h"
 #include "logger_line.h"
 

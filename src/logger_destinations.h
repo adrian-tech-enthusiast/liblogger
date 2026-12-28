@@ -3,6 +3,7 @@
  * @brief What the other files ask the list of destinations: logger_delivery.c who takes a
  *   level, and logger_recorder.c whether its own destination is there.
  */
+
 #ifndef LOGGER_DESTINATIONS_H
 #define LOGGER_DESTINATIONS_H
 

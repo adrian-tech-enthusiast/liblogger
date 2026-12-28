@@ -3,6 +3,7 @@
  * @brief A destination that keeps its last message, and loses it when a test asks
  *   for that; and the checks that several groups of tests share.
  */
+
 #ifndef RECEIVER_H
 #define RECEIVER_H
 

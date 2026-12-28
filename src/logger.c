@@ -53,7 +53,7 @@ void logger_log_formatted(enum logger_level level, const char *source, const cha
     return;
   }
   size_t text_length = strlen(text);
-  int is_cut_off = text_length < (size_t)length;
+  int is_cut_off = (text_length < (size_t)length);
   struct logger_message message = {.level = level, .source = source, .text = text, .is_cut_off = is_cut_off};
   logger_internal_deliver_message(&message);
 }

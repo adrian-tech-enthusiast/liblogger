@@ -86,7 +86,7 @@ enum logger_level {
   /**
    * Details for whoever looks for a mistake.
    */
-  LOGGER_DEBUG = 7
+  LOGGER_DEBUG = 7,
 };
 
 /**
@@ -209,7 +209,7 @@ enum logger_form {
   /**
    * For a file: "2026-12-22 21:05:12 WARNING source: the text".
    */
-  LOGGER_LONG
+  LOGGER_LONG,
 };
 
 /**

@@ -2,6 +2,7 @@
  * @file thread_unit_tests.h
  * @brief The tests with several threads at once.
  */
+
 #ifndef THREAD_UNIT_TESTS_H
 #define THREAD_UNIT_TESTS_H
 
