@@ -80,7 +80,7 @@ the library yourself, clone the repository, run `.github/build.sh`, and then
 
 int main(void) {
   // Warnings, errors and everything above, in the short form.
-  struct logger_stream stream = {stderr, LOGGER_SHORT, NULL};
+  struct logger_stream stream = {.stream = stderr, .form = LOGGER_SHORT};
   struct logger_destination screen = logger_stream_destination(&stream, LOGGER_WARNING);
   if (logger_add_destination(&screen) != 0) {
     fprintf(stderr, "Error: the destination was refused.\n");
@@ -101,7 +101,7 @@ int main(void) {
 
 It prints:
 
-```
+```text
 Warning: only 180 of 200 runs finished.
 ```
 
@@ -143,7 +143,7 @@ int main(void) {
     fclose(log);
     return EXIT_FAILURE;
   }
-  struct logger_stream stream = {log, LOGGER_LONG, write_time};
+  struct logger_stream stream = {.stream = log, .form = LOGGER_LONG, .write_time = write_time};
   struct logger_destination file = logger_stream_destination(&stream, LOGGER_DEBUG);
   if (logger_add_destination(&file) != 0) {
     fprintf(stderr, "Error: the destination was refused.\n");
@@ -166,7 +166,7 @@ int main(void) {
 
 The file then ends with:
 
-```
+```text
 2026-12-22 21:05:12 INFO calibrate: 200 runs start.
 2026-12-22 21:05:12 WARNING calibrate: only 180 of 200 runs finished.
 ```
@@ -190,7 +190,11 @@ static int count_message(const struct logger_message *message, void *context) {
 
 int main(void) {
   int warning_count = 0;
-  struct logger_destination counter = {count_message, &warning_count, LOGGER_WARNING};
+  struct logger_destination counter = {
+    .write_message = count_message,
+    .context = &warning_count,
+    .lowest_level = LOGGER_WARNING,
+  };
   if (logger_add_destination(&counter) != 0) {
     fprintf(stderr, "Error: the destination was refused.\n");
     return EXIT_FAILURE;
@@ -207,7 +211,7 @@ int main(void) {
 
 It prints:
 
-```
+```text
 1 warning.
 ```
 
@@ -232,6 +236,13 @@ static int set_rate(double rate) {
   return 0;
 }
 
+// Count the checks that fail for one rate: the status, and what was logged since the last check.
+static int check_rate(struct logger_recorder *recorder, double rate, int status, const char *text) {
+  int rate_status = set_rate(rate);
+  const char *recorded = logger_recorder_take(recorder);
+  return (rate_status != status) + (strcmp(recorded, text) != 0);
+}
+
 int main(void) {
   struct logger_recorder recorder;
   if (logger_recorder_start(&recorder) != 0) {
@@ -239,13 +250,10 @@ int main(void) {
     return EXIT_FAILURE;
   }
 
-  int refused_status = set_rate(-1.0);
-  int says_why = strcmp(logger_recorder_take(&recorder), "ERROR settings: the rate is below 0.\n") == 0;
-  int right_status = set_rate(0.5);
-  int is_silent = strcmp(logger_recorder_take(&recorder), "") == 0;
-  int stop_status = logger_recorder_stop(&recorder);
-
-  if (refused_status != 1 || says_why == 0 || right_status != 0 || is_silent == 0 || stop_status != 0) {
+  int failure_count = check_rate(&recorder, -1.0, 1, "ERROR settings: the rate is below 0.\n");
+  failure_count += check_rate(&recorder, 0.5, 0, "");
+  failure_count += logger_recorder_stop(&recorder);
+  if (failure_count != 0) {
     printf("A check failed.\n");
     return EXIT_FAILURE;
   }
@@ -256,7 +264,7 @@ int main(void) {
 
 It prints:
 
-```
+```text
 Every check passed.
 ```
 
