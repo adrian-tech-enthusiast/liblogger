@@ -146,71 +146,22 @@ static int test_meeting(void) {
 }
 
 /**
- * How many threads are ready.
- */
-static atomic_int ready_count = 0;
-
-/**
- * Wait until all threads are there. One thread alone would be done before the next one
- * starts.
- */
-static void wait_for_all_threads(void) {
-  atomic_fetch_add(&ready_count, 1);
-  while (atomic_load(&ready_count) < THREAD_COUNT) {
-    thrd_yield();
-  }
-}
-
-/**
- * Start all threads, up to the first one that fails.
- *
- * @param thrd_start_t function
- *   What each one runs.
- * @param thrd_t *threads
- *   Receives the threads.
- * @param int *numbers
- *   Receives what each one gets: its number. It has to stay until they end.
- *
- * @return int
- *   How many started.
- */
-static int start_threads(thrd_start_t function, thrd_t *threads, int *numbers) {
-  for (int i = 0; i < THREAD_COUNT; i++) {
-    numbers[i] = i;
-    int status = thrd_create(&threads[i], function, &numbers[i]);
-    if (status != thrd_success) {
-      return i;
-    }
-  }
-  return THREAD_COUNT;
-}
-
-/**
  * Run a function on all threads at the same time, and wait for them.
  *
- * @param thrd_start_t function
- *   The function. It gets the number of its thread, an int, and calls
- *   wait_for_all_threads().
+ * @param unit_test_thread_function function
+ *   The function. It gets the number of its thread, an int.
  *
- * @return int
- *   0 when every thread ran to its end; otherwise 1.
+ * @return size_t
+ *   How many threads couldn't start.
  */
-static int run_on_all_threads(thrd_start_t function) {
-  thrd_t threads[THREAD_COUNT];
+static size_t run_on_all_threads(unit_test_thread_function function) {
   int numbers[THREAD_COUNT];
-  atomic_store(&ready_count, 0);
-  int started_count = start_threads(function, threads, numbers);
-
-  // The others must not wait for a thread that never started.
-  atomic_fetch_add(&ready_count, THREAD_COUNT - started_count);
-  int joined_count = 0;
-  for (int i = 0; i < started_count; i++) {
-    int status = thrd_join(threads[i], NULL);
-    if (status == thrd_success) {
-      joined_count++;
-    }
+  void *arguments[THREAD_COUNT];
+  for (int i = 0; i < THREAD_COUNT; i++) {
+    numbers[i] = i;
+    arguments[i] = &numbers[i];
   }
-  return (joined_count == THREAD_COUNT) ? 0 : 1;
+  return unit_test_run_threads(function, arguments, THREAD_COUNT);
 }
 
 /**
@@ -242,7 +193,6 @@ static int count_and_lose(const struct logger_message *message, void *context) {
  */
 static int log_messages(void *argument) {
   (void)argument;
-  wait_for_all_threads();
   for (int i = 0; i < MESSAGE_COUNT; i++) {
     logger_log(LOGGER_INFO, "tests", "a text");
   }
@@ -260,10 +210,10 @@ static int test_lost_count(void) {
   struct logger_destination destination = {count_and_lose, &message_count, LOGGER_INFO};
   int failure_count = check_add(&destination, 0, "a destination that loses everything");
   size_t lost_before = logger_lost_count();
-  int run_status = run_on_all_threads(log_messages);
+  size_t failed_count = run_on_all_threads(log_messages);
   size_t lost_count = logger_lost_count() - lost_before;
   int got_count = atomic_load(&message_count);
-  failure_count += unit_test_report("eight threads", run_status == 0, "all of them run at once");
+  failure_count += unit_test_report("eight threads", failed_count == 0, "all of them run at once");
   failure_count += unit_test_report("eight threads", got_count == THREAD_COUNT * MESSAGE_COUNT, "each of 40000 messages arrives");
   failure_count += unit_test_report("eight threads", lost_count == THREAD_COUNT * MESSAGE_COUNT, "each lost one is counted");
   return failure_count + check_remove(&destination, 0, "the destination that loses everything");
@@ -280,7 +230,6 @@ static int test_lost_count(void) {
  */
 static int log_lines(void *argument) {
   const int *number = argument;
-  wait_for_all_threads();
   for (int i = 0; i < LINE_COUNT; i++) {
     char text[80];
     int length = snprintf(text, sizeof(text), "line %d of thread %d.", i, *number);
@@ -352,8 +301,8 @@ static int count_right_lines(FILE *stream) {
 static int check_lines_of_all_threads(struct logger_stream *target, const char *name) {
   struct logger_destination destination = logger_stream_destination(target, LOGGER_INFO);
   int failure_count = check_add(&destination, 0, name);
-  int run_status = run_on_all_threads(log_lines);
-  failure_count += unit_test_report(name, run_status == 0, "all of them write at once");
+  size_t failed_count = run_on_all_threads(log_lines);
+  failure_count += unit_test_report(name, failed_count == 0, "all of them write at once");
   return failure_count + check_remove(&destination, 0, name);
 }
 
