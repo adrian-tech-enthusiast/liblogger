@@ -44,8 +44,8 @@ void logger_internal_deliver_message(const struct logger_message *message) {
   int error_number = errno;
 
   // A destination that logs would call itself without end.
-  int hold_status = logger_internal_hold_destinations();
-  if (hold_status != 0) {
+  int enter_status = logger_internal_enter_delivery();
+  if (enter_status != 0) {
     logger_internal_count_lost_message();
     return;
   }
@@ -55,7 +55,7 @@ void logger_internal_deliver_message(const struct logger_message *message) {
     deliver_to_destination(destination, message);
     destination = logger_internal_next_destination(message->level, &place);
   }
-  logger_internal_release_destinations();
+  logger_internal_leave_delivery();
   errno = error_number;
 }
 
