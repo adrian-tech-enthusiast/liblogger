@@ -3,7 +3,6 @@
  * @brief The tests of the recorder that keeps messages for a test.
  */
 
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <test.h>

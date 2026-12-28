@@ -66,7 +66,7 @@ page](https://github.com/adrian-tech-enthusiast/liblogger/releases). These comma
    ```
 
 To put the library into your program instead, link `liblogger.a` from the same release. To build
-both yourself, clone the repository, run `.github/build.sh`, and then
+the library yourself, clone the repository, run `.github/build.sh`, and then
 `sudo .github/build.sh install`, which writes to `/usr/local`, or to the folder in `PREFIX`.
 
 ## Usage
