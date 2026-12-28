@@ -47,14 +47,14 @@ struct level_name {
  * The names, by the number of the level (RFC 5424, section 6.2.1, table 2).
  */
 static const struct level_name level_names[] = {
-  {"Emergency", "EMERGENCY"},
-  {"Alert", "ALERT"},
-  {"Critical", "CRITICAL"},
-  {"Error", "ERROR"},
-  {"Warning", "WARNING"},
-  {"Notice", "NOTICE"},
-  {"Info", "INFO"},
-  {"Debug", "DEBUG"},
+  [LOGGER_EMERGENCY] = {"Emergency", "EMERGENCY"},
+  [LOGGER_ALERT] = {"Alert", "ALERT"},
+  [LOGGER_CRITICAL] = {"Critical", "CRITICAL"},
+  [LOGGER_ERROR] = {"Error", "ERROR"},
+  [LOGGER_WARNING] = {"Warning", "WARNING"},
+  [LOGGER_NOTICE] = {"Notice", "NOTICE"},
+  [LOGGER_INFO] = {"Info", "INFO"},
+  [LOGGER_DEBUG] = {"Debug", "DEBUG"},
 };
 
 /**
