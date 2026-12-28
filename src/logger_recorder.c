@@ -22,7 +22,7 @@
  * @param struct logger_recorder *recorder
  *   The recorder.
  */
-static void logger_recorder_clear(struct logger_recorder *recorder) {
+static void forget_messages(struct logger_recorder *recorder) {
   recorder->length = 0;
   recorder->missing_count = 0;
 }
@@ -39,7 +39,7 @@ static void logger_recorder_clear(struct logger_recorder *recorder) {
  * @return int
  *   1 when it does; otherwise 0.
  */
-static int logger_recorder_has_room(const struct logger_recorder *recorder, const struct logger_line *line) {
+static int has_room(const struct logger_recorder *recorder, const struct logger_line *line) {
   size_t room = sizeof(recorder->text) - LAST_LINE_SIZE - recorder->length;
   return recorder->missing_count == 0 && line->length <= room;
 }
@@ -55,11 +55,11 @@ static int logger_recorder_has_room(const struct logger_recorder *recorder, cons
  * @return int
  *   0 when it is kept; 1 when it finds no room.
  */
-static int logger_recorder_keep(const struct logger_message *message, void *context) {
+static int keep_message(const struct logger_message *message, void *context) {
   struct logger_recorder *recorder = context;
   struct logger_line line;
   logger_internal_build_line(&line, message, LOGGER_LONG, NULL);
-  if (!logger_recorder_has_room(recorder, &line)) {
+  if (!has_room(recorder, &line)) {
     recorder->missing_count++;
     return 1;
   }
@@ -74,7 +74,7 @@ static int logger_recorder_keep(const struct logger_message *message, void *cont
  * @param struct logger_recorder *recorder
  *   The recorder.
  */
-static void logger_recorder_end_text(struct logger_recorder *recorder) {
+static void end_text(struct logger_recorder *recorder) {
   char *end = &recorder->text[recorder->length];
   end[0] = '\0';
   if (recorder->missing_count > 0) {
@@ -90,8 +90,8 @@ int logger_recorder_start(struct logger_recorder *recorder) {
   if (recorder == NULL || logger_internal_has_destination(&recorder->destination)) {
     return 1;
   }
-  logger_recorder_clear(recorder);
-  recorder->destination.write_message = logger_recorder_keep;
+  forget_messages(recorder);
+  recorder->destination.write_message = keep_message;
   recorder->destination.context = recorder;
   recorder->destination.lowest_level = LOGGER_DEBUG;
   return logger_add_destination(&recorder->destination);
@@ -102,8 +102,8 @@ const char* logger_recorder_take(struct logger_recorder *recorder) {
   if (recorder == NULL || !logger_internal_has_destination(&recorder->destination)) {
     return "(the recorder isn't running)\n";
   }
-  logger_recorder_end_text(recorder);
-  logger_recorder_clear(recorder);
+  end_text(recorder);
+  forget_messages(recorder);
   return recorder->text;
 }
 

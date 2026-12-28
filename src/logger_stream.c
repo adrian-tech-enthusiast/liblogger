@@ -17,7 +17,7 @@
  * @return int
  *   1 when they can; otherwise 0.
  */
-static int logger_stream_is_usable(const struct logger_stream *stream) {
+static int is_usable_stream(const struct logger_stream *stream) {
   if (stream == NULL || stream->stream == NULL) {
     return 0;
   }
@@ -57,11 +57,11 @@ static int line_write(const struct logger_line *line, FILE *stream) {
  * @return int
  *   0 when the line is written; 1 when it is lost.
  */
-static int logger_stream_write(const struct logger_message *message, void *context) {
+static int write_to_stream(const struct logger_message *message, void *context) {
   const struct logger_stream *stream = context;
 
   // It belongs to the program, which can have changed it since the start.
-  if (!logger_stream_is_usable(stream)) {
+  if (!is_usable_stream(stream)) {
     return 1;
   }
   struct logger_line line;
@@ -72,8 +72,8 @@ static int logger_stream_write(const struct logger_message *message, void *conte
 /** {@inheritdoc} */
 struct logger_destination logger_stream_destination(struct logger_stream *stream, enum logger_level lowest_level) {
   struct logger_destination destination = {.write_message = NULL, .context = stream, .lowest_level = lowest_level};
-  if (logger_stream_is_usable(stream)) {
-    destination.write_message = logger_stream_write;
+  if (is_usable_stream(stream)) {
+    destination.write_message = write_to_stream;
   }
   return destination;
 }
