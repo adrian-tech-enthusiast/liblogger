@@ -244,6 +244,13 @@ struct length_case {
   int length;
 
   /**
+   * The text of the message that comes.
+   *
+   * @var const char *expected.
+   */
+  const char *expected;
+
+  /**
    * 1 when the text was cut off; otherwise 0.
    *
    * @var int is_cut_off.
@@ -252,15 +259,22 @@ struct length_case {
 };
 
 /**
+ * What stands in the place of a text that is longer than its length.
+ */
+#define LONGER_TEXT "(this message is longer than its given length)"
+
+/**
  * The lengths.
  */
 static const struct length_case length_cases[] = {
-  {"a text that fits exactly", "a text", 6, 0},
-  {"a text that is one letter too long", "a text", 7, 1},
-  {"a text that is far too long", "a text", INT_MAX, 1},
-  {"a length that is too small", "a text", 5, 0},
-  {"an empty text", "", 0, 0},
-  {"a text of which nothing is left", "", 6, 1},
+  {"a text that fits exactly", "a text", 6, "a text", 0},
+  {"a text that is one letter too long", "a text", 7, "a text", 1},
+  {"a text that is far too long", "a text", INT_MAX, "a text", 1},
+  {"a length that is one too small", "a text", 5, LONGER_TEXT, 0},
+  {"a length of 0 for a text", "a text", 0, LONGER_TEXT, 0},
+  {"a number in the place of a length", "only %d runs finished.", 3, LONGER_TEXT, 0},
+  {"an empty text", "", 0, "", 0},
+  {"a text of which nothing is left", "", 6, "", 1},
 };
 
 /**
@@ -278,7 +292,7 @@ static int test_texts(const struct receiver *receiver) {
   for (size_t i = 0; i < sizeof(length_cases) / sizeof(length_cases[0]); i++) {
     const struct length_case *test = &length_cases[i];
     logger_log_formatted(LOGGER_NOTICE, "tests", test->text, test->length);
-    failure_count += check_last_message(receiver, test->text, test->is_cut_off, test->name);
+    failure_count += check_last_message(receiver, test->expected, test->is_cut_off, test->name);
   }
   return failure_count;
 }

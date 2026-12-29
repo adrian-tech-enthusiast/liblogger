@@ -322,8 +322,10 @@ A smaller number is more important.
   UTF-8 has two bytes for it. A line of more than 1,024 bytes ends with ` [cut off]`. Only the time
   is cut without this mark, when it has more than 63 bytes.
 - **`logger_log_formatted()` formats nothing.** It takes the text that `snprintf()` has written, and
-  the number that `snprintf()` returned. The compiler doesn't notice another number: `sizeof(text)`
-  calls every text cut off, and `strlen(text)` none.
+  the number that `snprintf()` returned. With a smaller number than the length of the text, as in
+  `logger_log_formatted(level, source, "only %d runs finished.", 3)`, the message says only that it
+  is longer than its given length. Nobody notices two others: `sizeof(text)` calls every text cut
+  off, and `strlen(text)` none.
 - **A disk that fills up can leave half a line.** The next message that goes through stands right
   behind it.
 - **A pipe whose reader is gone ends the program,** with the signal `SIGPIPE` of POSIX, as when

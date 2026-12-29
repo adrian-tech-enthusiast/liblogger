@@ -41,18 +41,35 @@ void logger_log(enum logger_level level, const char *source, const char *text) {
   logger_internal_deliver_message(&message);
 }
 
+/**
+ * Look at a text and at the number that came with it. The text is cut off when it is shorter, and
+ * other words take its place when it can't be what snprintf() wrote.
+ *
+ * @param struct logger_message *message
+ *   The message, with its text.
+ * @param int length
+ *   The number that snprintf() is said to have returned.
+ */
+static void compare_length(struct logger_message *message, int length) {
+  // After a failed snprintf() the text may have no end, so nobody reads it.
+  if (length < 0) {
+    message->text = "(this message could not be written)";
+    return;
+  }
+
+  size_t text_length = strlen(message->text);
+  message->is_cut_off = (text_length < (size_t)length);
+  if (text_length > (size_t)length) {
+    message->text = "(this message is longer than its given length)";
+  }
+}
+
 /** {@inheritdoc} */
 void logger_log_formatted(enum logger_level level, const char *source, const char *text, int length) {
   if (!accept_call(level, source, text)) {
     return;
   }
   struct logger_message message = {.level = level, .source = source, .text = text, .is_cut_off = 0};
-  if (length < 0) {
-    // After a failed snprintf() the text may have no end, so nobody reads it.
-    message.text = "(this message could not be written)";
-  } else {
-    size_t text_length = strlen(text);
-    message.is_cut_off = (text_length < (size_t)length);
-  }
+  compare_length(&message, length);
   logger_internal_deliver_message(&message);
 }
