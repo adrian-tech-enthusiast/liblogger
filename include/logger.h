@@ -267,7 +267,7 @@ void logger_log(enum logger_level level, const char *source, const char *text);
 /**
  * Send a message whose text snprintf() has written already: this function formats
  * nothing. With the number that snprintf() returned, it sees by itself whether the text
- * was cut off, or could not be written:
+ * was cut off, could not be written, or isn't the one that snprintf() wrote:
  *
  *   int length = snprintf(text, sizeof(text), "only %d runs finished.", count);
  *   logger_log_formatted(LOGGER_WARNING, "calibrate", text, length);
@@ -286,10 +286,13 @@ void logger_log(enum logger_level level, const char *source, const char *text);
  *
  *   - When it is larger than the length of the text, the message says that the text was
  *     cut off.
+ *   - When it is smaller, it isn't what snprintf() returned, such as the 3 in
+ *     logger_log_formatted(level, source, "only %d runs finished.", 3). The message says that
+ *     it is longer than its given length, and the text isn't sent.
  *   - When it is negative, snprintf() failed. Then nobody reads the text, and the message
  *     says that it could not be written.
- *   - The compiler doesn't notice another number. sizeof(text) calls every text cut off,
- *     and strlen(text) none.
+ *   - Nobody notices another number: sizeof(text) calls every text cut off, and strlen(text)
+ *     none.
  */
 void logger_log_formatted(enum logger_level level, const char *source, const char *text, int length);
 
