@@ -420,9 +420,9 @@ void logger_set_time(logger_time_function write_time);
  * Write a message as the line that a stream gets: for a destination of your own, or for a test
  * that compares one.
  *
- * - Each control character becomes a space, so that a message stays one line, and
- *   can't give a command to a terminal that reads UTF-8. Those from U+0080 to U+009F
- *   have two bytes there, and become two spaces.
+ * - Each control character becomes one space, so that a message stays one line, and can't give a
+ *   command to a terminal. Those from U+0080 to U+009F have two bytes in UTF-8, and become one
+ *   space too.
  * - A line has LOGGER_LINE_SIZE bytes at most. A longer one is cut, and ends with " [cut off]". So
  *   does a message whose is_cut_off is true. The cut never stands in the middle of a letter of
  *   UTF-8.

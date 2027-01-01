@@ -32,6 +32,16 @@
 #define BLOCK_SIZE (LOGGER_LINE_SIZE + 2)
 
 /**
+ * How many control characters stand at the start of a long text.
+ */
+#define CONTROL_COUNT 10
+
+/**
+ * How many letters fill a line behind "Info: " and a space for each control character.
+ */
+#define LETTER_COUNT (LOGGER_LINE_SIZE - 7 - CONTROL_COUNT)
+
+/**
  * The names of a level in the two forms, by its number.
  */
 static const char *const names[][2] = {
@@ -297,9 +307,34 @@ static int test_control_characters(void) {
 static int test_two_byte_controls(void) {
   const struct line_form target = {LOGGER_SHORT, NULL};
   const struct logger_message controls = {LOGGER_INFO, "tests", "a\xc2\x80""b\xc2\x9b""c\xc2\x9f", false};
-  int failure_count = check_line(target, &controls, "Info: a  b  c  \n", "U+0080, U+009B and U+009F become two spaces, also at the end");
+  int failure_count = check_line(target, &controls, "Info: a b c \n", "U+0080, U+009B and U+009F become one space each, also at the end");
   const struct logger_message neighbors = {LOGGER_INFO, "tests", "\xc2\xa0\xc3\x80\xc3\x9b\xe2\x82\x80\xc2 \xc2", false};
   return failure_count + check_line(target, &neighbors, "Info: \xc2\xa0\xc3\x80\xc3\x9b\xe2\x82\x80\xc2 \xc2\n", "letters with the same bytes stay, and half a letter too");
+}
+
+/**
+ * Write lines that have more bytes than a line before their control characters of two bytes become
+ * one space each: one that fits then, and one with a letter more.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_long_controls(void) {
+  char text[2 * LOGGER_LINE_SIZE] = "";
+  char expected[BLOCK_SIZE] = "Info: ";
+  for (size_t i = 0; i < CONTROL_COUNT; i++) {
+    memcpy(&text[2 * i], "\xc2\x85", 2);
+    expected[6 + i] = ' ';
+  }
+  memset(&text[2 * CONTROL_COUNT], 'x', LETTER_COUNT);
+  memset(&expected[6 + CONTROL_COUNT], 'x', LETTER_COUNT);
+  expected[LOGGER_LINE_SIZE - 1] = '\n';
+  const struct line_form target = {LOGGER_SHORT, NULL};
+  const struct logger_message message = {LOGGER_INFO, "tests", text, false};
+  int failure_count = check_line(target, &message, expected, "ten controls of two bytes, and a line that is full with one space for each");
+  text[2 * CONTROL_COUNT + LETTER_COUNT] = 'x';
+  memcpy(&expected[LOGGER_LINE_SIZE - 11], " [cut off]\n", 11);
+  return failure_count + check_line(target, &message, expected, "ten controls of two bytes, and one letter too many");
 }
 
 /**
@@ -583,6 +618,7 @@ int run_line_unit_tests(void) {
   failure_count += test_times();
   failure_count += test_control_characters();
   failure_count += test_two_byte_controls();
+  failure_count += test_long_controls();
   failure_count += test_lengths();
   failure_count += test_long_source();
   failure_count += test_cut_letters();

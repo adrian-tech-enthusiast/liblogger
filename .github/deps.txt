@@ -1,2 +1,3 @@
 # The libraries this one needs, in dependency order: name, tag, and public or private.
+libutf8 next public
 libtest v3.4.0 public tests
