@@ -19,12 +19,14 @@
  */
 
 #include <stdatomic.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <threads.h>
 #include <test.h>
 #include "../include/logger.h"
+#include "../include/logger_status_codes.h"
 #include "logger_checks.h"
 #include "thread_unit_tests.h"
 
@@ -71,18 +73,17 @@ struct meeting {
  * @param void *context
  *   The struct meeting.
  *
- * @return int
- *   0. 1 for the first message when the other thread never logged.
+ * @return bool
+ *   true. false for the first message when the other thread never logged.
  */
-static int wait_for_second(const struct logger_message *message, void *context) {
+static bool wait_for_second(const struct logger_message *message, void *context) {
   struct meeting *meeting = context;
   (void)message;
   int count_before = atomic_fetch_add(&meeting->message_count, 1);
   if (count_before > 0) {
-    return 0;
+    return true;
   }
-  int is_second_done = unit_test_wait_for(&meeting->is_second_done, 1);
-  return is_second_done == 0;
+  return unit_test_wait_for(&meeting->is_second_done, 1) != 0;
 }
 
 /**
@@ -106,20 +107,20 @@ static int log_first(void *argument) {
  * @param struct meeting *meeting
  *   The context of the destination.
  *
- * @return int
- *   1 when the other thread was there, and has ended; otherwise 0.
+ * @return bool
+ *   true when the other thread was there, and has ended; otherwise false.
  */
-static int meet_first(struct meeting *meeting) {
+static bool meet_first(struct meeting *meeting) {
   thrd_t first;
   int start_status = thrd_create(&first, log_first, NULL);
   if (start_status != thrd_success) {
-    return 0;
+    return false;
   }
-  int is_first_inside = unit_test_wait_for(&meeting->message_count, 1);
+  bool is_first_inside = (unit_test_wait_for(&meeting->message_count, 1) != 0);
   logger_log(LOGGER_INFO, "tests", "a text");
   atomic_store(&meeting->is_second_done, 1);
   int join_status = thrd_join(first, NULL);
-  return is_first_inside != 0 && join_status == thrd_success;
+  return is_first_inside && join_status == thrd_success;
 }
 
 /**
@@ -132,14 +133,14 @@ static int meet_first(struct meeting *meeting) {
 static int test_meeting(void) {
   struct meeting meeting = {.message_count = 0, .is_second_done = 0};
   const struct logger_destination destination = {.write_message = wait_for_second, .context = &meeting, .lowest_level = LOGGER_INFO};
-  int failure_count = check_add(&destination, 0, "a destination where two threads meet");
+  int failure_count = check_add(&destination, LOGGER_OK, "a destination where two threads meet");
   size_t lost_before = logger_lost_count();
-  int have_met = meet_first(&meeting);
+  bool have_met = meet_first(&meeting);
   size_t lost_count = logger_lost_count() - lost_before;
   int message_count = atomic_load(&meeting.message_count);
-  failure_count += unit_test_report("two threads", have_met != 0, "one is inside the destination while the other one logs");
+  failure_count += unit_test_report("two threads", have_met, "one is inside the destination while the other one logs");
   failure_count += unit_test_report("two threads", message_count == 2 && lost_count == 0, "a message arrives while another thread is inside the destination");
-  return failure_count + check_remove(&destination, 0, "the destination where two threads meet");
+  return failure_count + check_remove(&destination, LOGGER_OK, "the destination where two threads meet");
 }
 
 /**
@@ -169,14 +170,14 @@ static size_t run_on_all_threads(unit_test_thread_function function) {
  * @param void *context
  *   The count, an atomic_int.
  *
- * @return int
- *   1.
+ * @return bool
+ *   false.
  */
-static int count_and_lose(const struct logger_message *message, void *context) {
+static bool count_and_lose(const struct logger_message *message, void *context) {
   atomic_int *message_count = context;
   (void)message;
   atomic_fetch_add(message_count, 1);
-  return 1;
+  return false;
 }
 
 /**
@@ -205,7 +206,7 @@ static int log_messages(void *argument) {
 static int test_lost_count(void) {
   atomic_int message_count = 0;
   struct logger_destination destination = {count_and_lose, &message_count, LOGGER_INFO};
-  int failure_count = check_add(&destination, 0, "a destination that loses everything");
+  int failure_count = check_add(&destination, LOGGER_OK, "a destination that loses everything");
   size_t lost_before = logger_lost_count();
   size_t failed_count = run_on_all_threads(log_messages);
   size_t lost_count = logger_lost_count() - lost_before;
@@ -213,7 +214,7 @@ static int test_lost_count(void) {
   failure_count += unit_test_report("eight threads", failed_count == 0, "all of them run at once");
   failure_count += unit_test_report("eight threads", got_count == THREAD_COUNT * MESSAGE_COUNT, "each of 40000 messages arrives");
   failure_count += unit_test_report("eight threads", lost_count == THREAD_COUNT * MESSAGE_COUNT, "each lost one is counted");
-  return failure_count + check_remove(&destination, 0, "the destination that loses everything");
+  return failure_count + check_remove(&destination, LOGGER_OK, "the destination that loses everything");
 }
 
 /**
@@ -297,10 +298,10 @@ static int count_right_lines(FILE *stream) {
  */
 static int check_lines_of_all_threads(struct logger_stream *target, const char *name) {
   struct logger_destination destination = logger_stream_destination(target, LOGGER_INFO);
-  int failure_count = check_add(&destination, 0, name);
+  int failure_count = check_add(&destination, LOGGER_OK, name);
   size_t failed_count = run_on_all_threads(log_lines);
   failure_count += unit_test_report(name, failed_count == 0, "all of them write at once");
-  return failure_count + check_remove(&destination, 0, name);
+  return failure_count + check_remove(&destination, LOGGER_OK, name);
 }
 
 /**

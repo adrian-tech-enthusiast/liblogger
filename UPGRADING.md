@@ -2,6 +2,27 @@
 
 What a program has to change for each new major version of liblogger, with the newest first.
 
+## From version 2 to version 3
+
+The type of a function says now which kind of answer it gives. The compiler finds each of these
+places:
+
+| Version 2 | Version 3 |
+|---|---|
+| a function for messages that gives an `int`: 0, or any other number for a lost message | it gives a `bool`: true, or false for a lost message |
+| a function for the time that gives an `int`: 0, or any other number when there is no time | it gives a `bool`: true, or false when there is no time |
+
+An old compiler only warns of them. Look at each warning of such a function: 0 was good, and false is
+bad.
+
+The compiler finds nothing here:
+
+- **Adding and removing** give an `enum logger_status` and no 1 for every refusal. 0 is still the good
+  answer, and has the name `LOGGER_OK`. So `if (status != 0)` goes on working, and `status == 1` fits
+  only some refusals.
+- **`logger_is_on()` and `is_cut_off` are a `bool`.** They were an `int` with 1 or 0. Compile the
+  program and its libraries again: one that was compiled with the old headers reads them wrongly.
+
 ## From version 1 to version 2
 
 The compiler finds each place, because every call has another name or another number of arguments:

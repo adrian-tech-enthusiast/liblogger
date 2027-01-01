@@ -20,10 +20,12 @@
  */
 
 #include <errno.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <test.h>
 #include "../include/logger.h"
+#include "../include/logger_status_codes.h"
 #include "logger_checks.h"
 #include "receiver.h"
 #include "stream_unit_tests.h"
@@ -46,10 +48,10 @@
  */
 static int check_refused_stream(struct logger_stream *target, const char *name) {
   struct logger_destination destination = logger_stream_destination(target, LOGGER_DEBUG);
-  int status = logger_add_destination(&destination);
-  int failure_count = unit_test_report("logger_stream_destination()", status == 1, name);
-  if (status == 0) {
-    failure_count += check_remove(&destination, 0, name);
+  enum logger_status status = logger_add_destination(&destination);
+  int failure_count = unit_test_report("logger_stream_destination()", status == LOGGER_BAD_ARGUMENT, name);
+  if (status == LOGGER_OK) {
+    failure_count += check_remove(&destination, LOGGER_OK, name);
   }
   return failure_count;
 }
@@ -80,13 +82,13 @@ static int test_refused_streams(void) {
 static int test_stream_that_changes(void) {
   struct logger_stream target = {stdout, LOGGER_LONG, NULL};
   struct logger_destination destination = logger_stream_destination(&target, LOGGER_NOTICE);
-  int is_right = destination.context == &target && destination.lowest_level == LOGGER_NOTICE;
+  bool is_right = destination.context == &target && destination.lowest_level == LOGGER_NOTICE;
   int failure_count = unit_test_report("logger_stream_destination()", is_right, "it has the stream and the level");
-  failure_count += check_add(&destination, 0, "a stream that can be used");
+  failure_count += check_add(&destination, LOGGER_OK, "a stream that can be used");
   target.stream = NULL;
   size_t lost_count = count_lost(LOGGER_ERROR);
   failure_count += unit_test_report("logger_stream_destination()", lost_count == 1, "a message counts as lost when the stream is gone");
-  return failure_count + check_remove(&destination, 0, "a stream that is gone");
+  return failure_count + check_remove(&destination, LOGGER_OK, "a stream that is gone");
 }
 
 /**
@@ -101,14 +103,14 @@ static int test_form_that_changes(void) {
     return unit_test_report("a form that changes", 0, "a file for two lines");
   }
   struct logger_destination destination = logger_stream_destination(&target, LOGGER_NOTICE);
-  int failure_count = check_add(&destination, 0, "a stream whose form changes");
+  int failure_count = check_add(&destination, LOGGER_OK, "a stream whose form changes");
   logger_log(LOGGER_NOTICE, "tests", "first");
   target.form = LOGGER_SHORT;
   logger_log(LOGGER_NOTICE, "tests", "second");
   static const char expected[] = "NOTICE tests: first\nNotice: second\n";
-  int is_same = unit_test_stream_holds(target.stream, expected, sizeof(expected) - 1);
-  failure_count += unit_test_report("a form that changes", is_same != 0, "each message takes the form that the stream has then");
-  failure_count += check_remove(&destination, 0, "the stream whose form changed");
+  bool is_same = (unit_test_stream_holds(target.stream, expected, sizeof(expected) - 1) != 0);
+  failure_count += unit_test_report("a form that changes", is_same, "each message takes the form that the stream has then");
+  failure_count += check_remove(&destination, LOGGER_OK, "the stream whose form changed");
   int close_status = fclose(target.stream);
   return failure_count + unit_test_report("a form that changes", close_status == 0, "the file is closed");
 }
@@ -143,21 +145,21 @@ static int log_and_count_changes(void) {
  *   The number of tests that failed.
  */
 static int check_full_disk(struct logger_stream *target, const char *name) {
-  struct receiver receiver = {.answer = 0};
+  struct receiver receiver = {.answer = true};
   struct logger_destination full = logger_stream_destination(target, LOGGER_INFO);
   struct logger_destination second = receiver_destination(&receiver, LOGGER_INFO);
-  int failure_count = check_add(&full, 0, name);
-  int add_status = logger_add_destination(&second);
-  failure_count += unit_test_report(name, add_status == 0, "a second destination stands behind it");
+  int failure_count = check_add(&full, LOGGER_OK, name);
+  enum logger_status add_status = logger_add_destination(&second);
+  failure_count += unit_test_report(name, add_status == LOGGER_OK, "a second destination stands behind it");
   size_t lost_before = logger_lost_count();
   int change_count = log_and_count_changes();
   size_t lost_count = logger_lost_count() - lost_before;
   failure_count += unit_test_report(name, lost_count == MESSAGE_COUNT, "each of 100 messages counts as lost");
   failure_count += unit_test_report(name, receiver.message_count == MESSAGE_COUNT, "the second destination gets all of them");
   failure_count += unit_test_report(name, change_count == 0, "errno is as it was before");
-  int remove_status = logger_remove_destination(&second);
-  failure_count += unit_test_report(name, remove_status == 0, "the second destination is removed");
-  return failure_count + check_remove(&full, 0, name);
+  enum logger_status remove_status = logger_remove_destination(&second);
+  failure_count += unit_test_report(name, remove_status == LOGGER_OK, "the second destination is removed");
+  return failure_count + check_remove(&full, LOGGER_OK, name);
 }
 
 /**
@@ -201,13 +203,13 @@ static int test_old_error(void) {
 
   // Reading from a stream that can only write fails, and sets the mark.
   int letter = fgetc(target.stream);
-  int has_error = ferror(target.stream);
-  int failure_count = unit_test_report("an old error", letter == EOF && has_error != 0, "the stream has failed once");
+  bool has_error = (ferror(target.stream) != 0);
+  int failure_count = unit_test_report("an old error", letter == EOF && has_error, "the stream has failed once");
   struct logger_destination destination = logger_stream_destination(&target, LOGGER_INFO);
-  failure_count += check_add(&destination, 0, "a stream with an old error");
+  failure_count += check_add(&destination, LOGGER_OK, "a stream with an old error");
   size_t lost_count = count_lost(LOGGER_INFO);
   failure_count += unit_test_report("an old error", lost_count == 0, "a message after it isn't lost");
-  failure_count += check_remove(&destination, 0, "the stream with an old error");
+  failure_count += check_remove(&destination, LOGGER_OK, "the stream with an old error");
   int close_status = fclose(target.stream);
   return failure_count + unit_test_report("an old error", close_status == 0, "the stream is closed");
 }

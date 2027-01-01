@@ -19,6 +19,7 @@
  *   middle of a letter. logger_stream.c and logger_recorder.c call it.
  */
 
+#include <stdbool.h>
 #include <string.h>
 #include "logger_line.h"
 
@@ -85,7 +86,7 @@ static void line_add_text(struct logger_line *line, const char *text) {
   size_t room = LINE_LIMIT - line->length;
   if (length > room) {
     length = room;
-    line->is_cut_off = 1;
+    line->is_cut_off = true;
   }
   memcpy(&line->text[line->length], text, length);
   line->length += length;
@@ -104,11 +105,11 @@ static void line_add_time(struct logger_line *line, logger_time_function write_t
     return;
   }
   char text[LOGGER_TIME_SIZE] = "";
-  int status = write_time(text, sizeof(text));
+  bool has_time = write_time(text, sizeof(text));
 
   // strftime() leaves a text without its end when the time doesn't fit.
   text[sizeof(text) - 1] = '\0';
-  if (status != 0 || text[0] == '\0') {
+  if (!has_time || text[0] == '\0') {
     return;
   }
   line_add_text(line, text);
@@ -142,12 +143,12 @@ static void line_add_long_start(struct logger_line *line, const struct logger_me
  * @param size_t place
  *   The place of the first byte.
  *
- * @return int
- *   1 when it does; otherwise 0.
+ * @return bool
+ *   true when it does; otherwise false.
  */
-static int line_has_two_byte_control(const struct logger_line *line, size_t place) {
+static bool line_has_two_byte_control(const struct logger_line *line, size_t place) {
   if (place + 1 >= line->length) {
-    return 0;
+    return false;
   }
   unsigned char first = (unsigned char)line->text[place];
   unsigned char second = (unsigned char)line->text[place + 1];
@@ -272,20 +273,20 @@ static void line_add_cut_mark(struct logger_line *line) {
 }
 
 /** {@inheritdoc} */
-void logger_internal_build_line(struct logger_line *line, const struct logger_message *message, enum logger_form form, logger_time_function write_time) {
-  line->length = 0;
-  line->is_cut_off = message->is_cut_off;
+void logger_internal_build_line(struct logger_line *line_out, const struct logger_message *message, enum logger_form form, logger_time_function write_time) {
+  line_out->length = 0;
+  line_out->is_cut_off = message->is_cut_off;
   if (form == LOGGER_LONG) {
-    line_add_long_start(line, message, write_time);
+    line_add_long_start(line_out, message, write_time);
   } else {
-    line_add_text(line, level_names[message->level].short_name);
+    line_add_text(line_out, level_names[message->level].short_name);
   }
-  line_add_text(line, ": ");
-  line_add_text(line, message->text);
-  line_replace_controls(line);
-  if (line->is_cut_off != 0) {
-    line_add_cut_mark(line);
+  line_add_text(line_out, ": ");
+  line_add_text(line_out, message->text);
+  line_replace_controls(line_out);
+  if (line_out->is_cut_off) {
+    line_add_cut_mark(line_out);
   }
-  line->text[line->length] = '\n';
-  line->length++;
+  line_out->text[line_out->length] = '\n';
+  line_out->length++;
 }

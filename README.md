@@ -18,6 +18,8 @@ from [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424), and the one shared inte
 - **Two forms of a line:** `Warning: ...` for a screen, and one with the time and the source for a
   file.
 - **A log call never fails for its caller,** and `errno` stays as it was. What gets lost is counted.
+- **Each refusal says why:** a call that adds or removes something gives a status, and
+  `logger_status_text()` has a sentence for it.
 - **A text that was cut off says so,** and nobody has to check it: you hand over what `snprintf()`
   returned. The cut never stands in the middle of a letter of UTF-8.
 - **A recorder for your tests:** it keeps the messages as text, so one comparison shows what a
@@ -52,13 +54,15 @@ The newest version is on the [releases
 page](https://github.com/adrian-tech-enthusiast/liblogger/releases). These commands install version
 2.2.0:
 
-1. Download the library and its two headers:
+1. Download the library and its three headers:
 
    ```bash
    VERSION=v2.2.0
-   sudo curl -fL https://github.com/adrian-tech-enthusiast/liblogger/releases/download/$VERSION/liblogger.so -o /usr/local/lib/liblogger.so
-   sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/liblogger/$VERSION/include/logger.h -o /usr/local/include/logger.h
-   sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/liblogger/$VERSION/include/logger_recorder.h -o /usr/local/include/logger_recorder.h
+   sudo curl -fL https://github.com/adrian-tech-enthusiast/liblogger/releases/download/$VERSION/liblogger.so.2 -o /usr/local/lib/liblogger.so.2
+   sudo ln -sf liblogger.so.2 /usr/local/lib/liblogger.so
+   for header in logger logger_recorder logger_status_codes; do
+     sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/liblogger/$VERSION/include/$header.h -o /usr/local/include/$header.h
+   done
    ```
 
 2. Tell the system where it is. The second command prints the path when it is found:
@@ -87,7 +91,7 @@ static struct logger_stream stream;
 static struct logger_destination screen;
 
 // Send warnings, errors and everything above to the screen, in the short form.
-static int start_logging(void) {
+static enum logger_status start_logging(void) {
   stream.stream = stderr;
   stream.form = LOGGER_SHORT;
   screen = logger_stream_destination(&stream, LOGGER_WARNING);
@@ -95,8 +99,10 @@ static int start_logging(void) {
 }
 
 int main(void) {
-  if (start_logging() != 0) {
-    fprintf(stderr, "Error: the destination was refused.\n");
+  enum logger_status status = start_logging();
+  if (status != LOGGER_OK) {
+    const char *reason = logger_status_text(status);
+    fprintf(stderr, "Error: cannot log to the screen. %s\n", reason);
     return EXIT_FAILURE;
   }
 
@@ -107,8 +113,8 @@ int main(void) {
   // A text that is finished already. Nobody listens to this one.
   logger_log(LOGGER_DEBUG, "calibrate", "the last run is over.");
 
-  int status = logger_remove_destination(&screen);
-  return (status == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  status = logger_remove_destination(&screen);
+  return (status == LOGGER_OK) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 ```
 
@@ -125,22 +131,20 @@ threads, so it can't use `gmtime()`. `gmtime_r()` is from POSIX.
 
 ```c
 #define _POSIX_C_SOURCE 200809L
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 #include <logger.h>
 
-static int write_time(char *text, size_t size) {
+static bool write_time(char *text_out, size_t size) {
   time_t now = time(NULL);
   struct tm parts;
   if (gmtime_r(&now, &parts) == NULL) {
-    return 1;
+    return false;
   }
-  size_t length = strftime(text, size, "%Y-%m-%d %H:%M:%S", &parts);
-  if (length == 0) {
-    return 1;
-  }
-  return 0;
+  size_t length = strftime(text_out, size, "%Y-%m-%d %H:%M:%S", &parts);
+  return length > 0;
 }
 
 int main(void) {
@@ -158,8 +162,10 @@ int main(void) {
   }
   struct logger_stream stream = {.stream = log, .form = LOGGER_LONG, .write_time = write_time};
   struct logger_destination file = logger_stream_destination(&stream, LOGGER_DEBUG);
-  if (logger_add_destination(&file) != 0) {
-    fprintf(stderr, "Error: the destination was refused.\n");
+  enum logger_status status = logger_add_destination(&file);
+  if (status != LOGGER_OK) {
+    const char *reason = logger_status_text(status);
+    fprintf(stderr, "Error: cannot log to program.log. %s\n", reason);
     fclose(log);
     return EXIT_FAILURE;
   }
@@ -168,9 +174,9 @@ int main(void) {
   logger_log(LOGGER_WARNING, "calibrate", "only 180 of 200 runs finished.");
 
   // First the destination, then its file.
-  int remove_status = logger_remove_destination(&file);
+  status = logger_remove_destination(&file);
   int close_status = fclose(log);
-  if (remove_status != 0 || close_status != 0 || logger_lost_count() > 0) {
+  if (status != LOGGER_OK || close_status != 0 || logger_lost_count() > 0) {
     fprintf(stderr, "Warning: program.log is not complete.\n");
   }
   return EXIT_SUCCESS;
@@ -190,15 +196,16 @@ A destination is a function, so messages can go anywhere: to a window, or to a l
 one only counts them, and the program can end with an error when something went wrong on the way.
 
 ```c
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <logger.h>
 
-static int count_message(const struct logger_message *message, void *context) {
+static bool count_message(const struct logger_message *message, void *context) {
   int *count = context;
   (void)message;
   (*count)++;
-  return 0;
+  return true;
 }
 
 int main(void) {
@@ -208,17 +215,19 @@ int main(void) {
     .context = &warning_count,
     .lowest_level = LOGGER_WARNING,
   };
-  if (logger_add_destination(&counter) != 0) {
-    fprintf(stderr, "Error: the destination was refused.\n");
+  enum logger_status status = logger_add_destination(&counter);
+  if (status != LOGGER_OK) {
+    const char *reason = logger_status_text(status);
+    fprintf(stderr, "Error: cannot count the warnings. %s\n", reason);
     return EXIT_FAILURE;
   }
 
   logger_log(LOGGER_INFO, "calibrate", "200 runs start.");
   logger_log(LOGGER_WARNING, "calibrate", "only 180 of 200 runs finished.");
-  int status = logger_remove_destination(&counter);
+  status = logger_remove_destination(&counter);
 
   printf("%d warning.\n", warning_count);
-  return (status == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  return (status == LOGGER_OK) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 ```
 
@@ -258,15 +267,17 @@ static int check_rate(struct logger_recorder *recorder, double rate, int status,
 
 int main(void) {
   struct logger_recorder recorder;
-  if (logger_recorder_start(&recorder) != 0) {
-    fprintf(stderr, "Error: the recorder was refused.\n");
+  enum logger_status status = logger_recorder_start(&recorder);
+  if (status != LOGGER_OK) {
+    const char *reason = logger_status_text(status);
+    fprintf(stderr, "Error: cannot record the messages. %s\n", reason);
     return EXIT_FAILURE;
   }
 
   int failure_count = check_rate(&recorder, -1.0, 1, "ERROR settings: the rate is below 0.\n");
   failure_count += check_rate(&recorder, 0.5, 0, "");
-  failure_count += logger_recorder_stop(&recorder);
-  if (failure_count != 0) {
+  status = logger_recorder_stop(&recorder);
+  if (failure_count != 0 || status != LOGGER_OK) {
     printf("A check failed.\n");
     return EXIT_FAILURE;
   }
@@ -307,11 +318,11 @@ A smaller number is more important.
   other thread logs.
 - **Add and remove a destination** while no other thread logs, calls `logger_is_on()`, adds or
   removes: the list of the destinations has no lock.
-- **Your function** can be called by several threads at once. It returns 0, or any other number when
-  the message is lost. What it logs itself goes nowhere, because it would call itself without end.
-  It counts as lost when a destination takes its level. Your function can't add or remove a
-  destination. And it has to return: after a `longjmp()` out of it, every later message of that
-  thread is lost.
+- **Your function** can be called by several threads at once. It gives true when the message is
+  where it belongs, and false when it is lost. What it logs itself goes nowhere, because it would
+  call itself without end. It counts as lost when a destination takes its level. Your function can't
+  add or remove a destination. And it has to return: after a `longjmp()` out of it, every later
+  message of that thread is lost.
 - **In a loop that runs often,** ask `logger_is_on()` first. Otherwise `snprintf()` builds a text
   that nobody wants.
 - **Never log in a signal handler:** a destination may write to a stream, and that isn't allowed
@@ -352,7 +363,9 @@ gcc -o my_program my_program.c liblogger.a
 ## API
 
 Each function is described in [`include/logger.h`](include/logger.h), and the recorder in
-[`include/logger_recorder.h`](include/logger_recorder.h):
+[`include/logger_recorder.h`](include/logger_recorder.h).
+[`include/logger_status_codes.h`](include/logger_status_codes.h) has every answer of a call that
+adds or removes something:
 
 | Function | What it does |
 |---|---|
@@ -366,6 +379,7 @@ Each function is described in [`include/logger.h`](include/logger.h), and the re
 | `logger_recorder_start()` | starts to keep all messages in a `struct logger_recorder` |
 | `logger_recorder_take()` | gives those since the last call as one text |
 | `logger_recorder_stop()` | stops it |
+| `logger_status_text()` | gives the sentence for an answer |
 
 ### Upgrading
 
@@ -383,19 +397,21 @@ nothing:
 | `logger_delivery.c` | hands the message to each destination that takes its level, and counts lost ones |
 | `logger_destinations.c` | the list of destinations: who listens, and from which level on |
 
-The other three are the two destinations that the library has itself, and the line that both write:
+The next three are the two destinations that the library has itself, and the line that both write.
+The last one has the sentence for each answer:
 
 | File | What it does |
 |---|---|
 | `logger_stream.c` | the destination that writes to a stream |
 | `logger_recorder.c` | the destination that keeps the messages for a test |
 | `logger_line.c` | makes one line of text from a message |
+| `logger_status_codes.c` | `logger_status_text()` |
 
 So this happens in `logger_log(LOGGER_WARNING, "calibrate", "only 180 of 200 runs finished.")`:
 `logger.c` looks at the level, the source and the text, and asks `logger_is_on()`. When nobody takes
 warnings, the call ends there. Otherwise `logger_delivery.c` marks that this thread hands out a
 message, and goes from one destination that takes warnings to the next. It calls the function of
-each one, and counts the message as lost when the answer isn't 0. For a stream, this function is in
+each one, and counts the message as lost when the answer is false. For a stream, this function is in
 `logger_stream.c`. It lets `logger_line.c` build the line, and writes it with one call.
 
 ## Contributing

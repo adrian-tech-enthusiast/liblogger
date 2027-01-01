@@ -19,6 +19,7 @@
  *   it, and logger_delivery.c calls its function.
  */
 
+#include <stdbool.h>
 #include <stdio.h>
 #include "../include/logger.h"
 #include "logger_line.h"
@@ -30,12 +31,12 @@
  * @param const struct logger_stream *stream
  *   The stream, or NULL.
  *
- * @return int
- *   1 when they can; otherwise 0.
+ * @return bool
+ *   true when they can; otherwise false.
  */
-static int is_usable_stream(const struct logger_stream *stream) {
+static bool is_usable_stream(const struct logger_stream *stream) {
   if (stream == NULL || stream->stream == NULL) {
-    return 0;
+    return false;
   }
   return stream->form == LOGGER_SHORT || stream->form == LOGGER_LONG;
 }
@@ -48,18 +49,15 @@ static int is_usable_stream(const struct logger_stream *stream) {
  * @param FILE *stream
  *   The stream.
  *
- * @return int
- *   0 when it is written; 1 when it is lost.
+ * @return bool
+ *   true when it is written; false when it is lost.
  */
-static int line_write(const struct logger_line *line, FILE *stream) {
+static bool line_write(const struct logger_line *line, FILE *stream) {
   // One call for the whole line: C locks the stream for it, so the lines of two
   // threads never mix. ferror() would still tell of an error from long ago.
   size_t written_count = fwrite(line->text, 1, line->length, stream);
   int flush_status = fflush(stream);
-  if (written_count != line->length || flush_status != 0) {
-    return 1;
-  }
-  return 0;
+  return written_count == line->length && flush_status == 0;
 }
 
 /**
@@ -70,15 +68,15 @@ static int line_write(const struct logger_line *line, FILE *stream) {
  * @param void *context
  *   The struct logger_stream.
  *
- * @return int
- *   0 when the line is written; 1 when it is lost.
+ * @return bool
+ *   true when the line is written; false when it is lost.
  */
-static int write_to_stream(const struct logger_message *message, void *context) {
+static bool write_to_stream(const struct logger_message *message, void *context) {
   const struct logger_stream *stream = context;
 
   // It belongs to the program, which can have changed it since the start.
   if (!is_usable_stream(stream)) {
-    return 1;
+    return false;
   }
   struct logger_line line;
   logger_internal_build_line(&line, message, stream->form, stream->write_time);

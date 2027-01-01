@@ -19,6 +19,8 @@
  *   removes them, and logger_delivery.c goes through them with each message.
  */
 
+#include <stdbool.h>
+#include "../include/logger_status_codes.h"
 #include "logger_destinations.h"
 
 /**
@@ -33,12 +35,12 @@ static const struct logger_destination *destinations[LOGGER_DESTINATION_LIMIT] =
 static size_t destination_count = 0;
 
 /**
- * 1 while this thread hands a message to the destinations.
+ * true while this thread hands a message to the destinations.
  */
-static _Thread_local int is_delivering = 0;
+static _Thread_local bool is_delivering = false;
 
 /** {@inheritdoc} */
-int logger_internal_is_level(enum logger_level level) {
+bool logger_internal_is_level(enum logger_level level) {
   int number = (int)level;
   return number >= LOGGER_EMERGENCY && number <= LOGGER_DEBUG;
 }
@@ -51,10 +53,10 @@ int logger_internal_is_level(enum logger_level level) {
  * @param enum logger_level level
  *   The level, one of the eight.
  *
- * @return int
- *   1 when it does; otherwise 0.
+ * @return bool
+ *   true when it does; otherwise false.
  */
-static int destination_takes_level(const struct logger_destination *destination, enum logger_level level) {
+static bool destination_takes_level(const struct logger_destination *destination, enum logger_level level) {
   return level <= destination->lowest_level;
 }
 
@@ -71,17 +73,17 @@ const struct logger_destination* logger_internal_next_destination(enum logger_le
 }
 
 /** {@inheritdoc} */
-int logger_internal_enter_delivery(void) {
-  if (is_delivering != 0) {
-    return 1;
+bool logger_internal_enter_delivery(void) {
+  if (is_delivering) {
+    return false;
   }
-  is_delivering = 1;
-  return 0;
+  is_delivering = true;
+  return true;
 }
 
 /** {@inheritdoc} */
 void logger_internal_leave_delivery(void) {
-  is_delivering = 0;
+  is_delivering = false;
 }
 
 /**
@@ -90,12 +92,12 @@ void logger_internal_leave_delivery(void) {
  * @param const struct logger_destination *destination
  *   The destination, or NULL.
  *
- * @return int
- *   1 when it can; otherwise 0.
+ * @return bool
+ *   true when it can; otherwise false.
  */
-static int destination_is_valid(const struct logger_destination *destination) {
+static bool destination_is_valid(const struct logger_destination *destination) {
   if (destination == NULL || destination->write_message == NULL) {
-    return 0;
+    return false;
   }
   return logger_internal_is_level(destination->lowest_level);
 }
@@ -119,7 +121,7 @@ static size_t find_destination(const struct logger_destination *destination) {
 }
 
 /** {@inheritdoc} */
-int logger_internal_has_destination(const struct logger_destination *destination) {
+bool logger_internal_has_destination(const struct logger_destination *destination) {
   size_t index = find_destination(destination);
   return index < destination_count;
 }
@@ -138,22 +140,28 @@ static void remove_destination_at(size_t index) {
 }
 
 /** {@inheritdoc} */
-int logger_add_destination(const struct logger_destination *destination) {
-  if (is_delivering != 0 || !destination_is_valid(destination)) {
-    return 1;
+enum logger_status logger_add_destination(const struct logger_destination *destination) {
+  if (is_delivering) {
+    return LOGGER_INSIDE_A_MESSAGE;
   }
-  if (logger_internal_has_destination(destination) || destination_count == LOGGER_DESTINATION_LIMIT) {
-    return 1;
+  if (!destination_is_valid(destination)) {
+    return LOGGER_BAD_ARGUMENT;
+  }
+  if (logger_internal_has_destination(destination)) {
+    return LOGGER_ADDED_ALREADY;
+  }
+  if (destination_count == LOGGER_DESTINATION_LIMIT) {
+    return LOGGER_NO_ROOM;
   }
   destinations[destination_count] = destination;
   destination_count++;
-  return 0;
+  return LOGGER_OK;
 }
 
 /** {@inheritdoc} */
-int logger_is_on(enum logger_level level) {
+bool logger_is_on(enum logger_level level) {
   if (!logger_internal_is_level(level)) {
-    return 0;
+    return false;
   }
   size_t place = 0;
   const struct logger_destination *first = logger_internal_next_destination(level, &place);
@@ -161,11 +169,17 @@ int logger_is_on(enum logger_level level) {
 }
 
 /** {@inheritdoc} */
-int logger_remove_destination(const struct logger_destination *destination) {
+enum logger_status logger_remove_destination(const struct logger_destination *destination) {
+  if (is_delivering) {
+    return LOGGER_INSIDE_A_MESSAGE;
+  }
+  if (destination == NULL) {
+    return LOGGER_BAD_ARGUMENT;
+  }
   size_t index = find_destination(destination);
-  if (is_delivering != 0 || index == destination_count) {
-    return 1;
+  if (index == destination_count) {
+    return LOGGER_NOT_ADDED;
   }
   remove_destination_at(index);
-  return 0;
+  return LOGGER_OK;
 }
