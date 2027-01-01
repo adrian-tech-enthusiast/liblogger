@@ -75,6 +75,39 @@ static int test_messages(struct logger_recorder *recorder) {
 }
 
 /**
+ * Write a time that is always the same.
+ *
+ * @param char *text_out
+ *   Gets the time.
+ * @param size_t size
+ *   The room.
+ *
+ * @return bool
+ *   true, or false when it can't be written.
+ */
+static bool write_morning(char *text_out, size_t size) {
+  int length = snprintf(text_out, size, "08:00");
+  return length == 5;
+}
+
+/**
+ * Record a message while the streams have a time. A recorder never has one, so that a test can
+ * compare its text.
+ *
+ * @param struct logger_recorder *recorder
+ *   The recorder, which runs.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_no_time(struct logger_recorder *recorder) {
+  logger_set_time(write_morning);
+  logger_info("tests", "a text");
+  logger_set_time(NULL);
+  return check_taken(recorder, "INFO tests: a text\n", "a recorder has no time, also when the streams have one");
+}
+
+/**
  * Start a recorder a second time, and stop it twice.
  *
  * @param struct logger_recorder *recorder
@@ -325,6 +358,7 @@ int run_recorder_unit_tests(void) {
   enum logger_status start_status = logger_recorder_start(&recorder);
   int failure_count = unit_test_report("logger_recorder_start()", start_status == LOGGER_OK, "a new one starts");
   failure_count += test_messages(&recorder);
+  failure_count += test_no_time(&recorder);
   failure_count += test_second_calls(&recorder);
   failure_count += test_stopped(&recorder);
   failure_count += test_cut_lines(&recorder);

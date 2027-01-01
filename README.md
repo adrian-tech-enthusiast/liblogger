@@ -15,6 +15,7 @@ from [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424), and the one shared inte
 - **Silent by itself:** a library can log, and still prints nothing until the program wants it.
 - **Up to eight destinations,** each with the least important level that it takes: a screen, a file,
   or a function of your own.
+- **A screen or a file is one call,** and the library keeps what it needs for it.
 - **Two forms of a line:** `Warning: ...` for a screen, and one with the time and the source for a
   file.
 - **A log call never fails for its caller,** and `errno` stays as it was. What gets lost is counted.
@@ -35,7 +36,7 @@ from [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424), and the one shared inte
 |---|---|---|
 | [RFC 5424, The Syslog Protocol](https://www.rfc-editor.org/rfc/rfc5424) (IETF, 2009, standards track), section 6.2.1, table 2 | the eight levels with their numbers, from 0 for an emergency to 7 for debug | `enum logger_level` |
 | [PSR-3, Logger Interface](https://www.php-fig.org/psr/psr-3/) (PHP-FIG), section 1.1 | the idea of one interface through which every library of a program logs, and of one function that takes the level first | `logger_log()` |
-| [RFC 3629, UTF-8](https://www.rfc-editor.org/rfc/rfc3629) (IETF, 2003, standard 63), section 3, for the letters of ISO 10646 | how many bytes a letter has, so that a line never ends in the middle of one | `logger_stream_destination()` |
+| [RFC 3629, UTF-8](https://www.rfc-editor.org/rfc/rfc3629) (IETF, 2003, standard 63), section 3, for the letters of ISO 10646 | how many bytes a letter has, so that a line never ends in the middle of one | `logger_write_line()` |
 
 - **Only the levels are from RFC 5424,** which calls them severities, and level 6 "Informational".
   The library doesn't write the message format of syslog, and it sends nothing to a syslog server.
@@ -91,21 +92,9 @@ the library yourself, clone the repository, run `.github/build.sh`, and then
 #include <logger.h>
 #include <logger_rule_exceptions.h>
 
-// The logger keeps the address of both, so they are static: a local variable is gone when
-// start_logging() returns, and the first message could crash the program.
-static struct logger_stream stream;
-static struct logger_destination screen;
-
-// Send warnings, errors and everything above to the screen, in the short form.
-static enum logger_status start_logging(void) {
-  stream.stream = stderr;
-  stream.form = LOGGER_SHORT;
-  screen = logger_stream_destination(&stream, LOGGER_WARNING);
-  return logger_add_destination(&screen);
-}
-
 int main(void) {
-  enum logger_status status = start_logging();
+  // Warnings, errors and everything above go to the screen, in the short form.
+  enum logger_status status = logger_add_stream(stderr, LOGGER_WARNING, LOGGER_SHORT);
   if (status != LOGGER_OK) {
     const char *reason = logger_status_text(status);
     fprintf(stderr, "Error: cannot log to the screen. %s\n", reason);
@@ -118,7 +107,7 @@ int main(void) {
   // Nobody listens to this one.
   logger_debug("calibrate", "the last run is over.");
 
-  status = logger_remove_destination(&screen);
+  status = logger_remove_stream(stderr);
   return (status == LOGGER_OK) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 ```
@@ -170,9 +159,8 @@ int main(void) {
     fclose(log);
     return EXIT_FAILURE;
   }
-  struct logger_stream stream = {.stream = log, .form = LOGGER_LONG, .write_time = write_time};
-  struct logger_destination file = logger_stream_destination(&stream, LOGGER_DEBUG);
-  enum logger_status status = logger_add_destination(&file);
+  logger_set_time(write_time);
+  enum logger_status status = logger_add_stream(log, LOGGER_DEBUG, LOGGER_LONG);
   if (status != LOGGER_OK) {
     const char *reason = logger_status_text(status);
     fprintf(stderr, "Error: cannot log to program.log. %s\n", reason);
@@ -183,8 +171,8 @@ int main(void) {
   logger_info("calibrate", "200 runs start.");
   logger_warning("calibrate", "only 180 of 200 runs finished.");
 
-  // First the destination, then its file.
-  status = logger_remove_destination(&file);
+  // The logger lets go of the file first, and then it is closed.
+  status = logger_remove_stream(log);
   int close_status = fclose(log);
   if (status != LOGGER_OK || close_status != 0 || logger_lost_count() > 0) {
     fprintf(stderr, "Warning: program.log is not complete.\n");
@@ -322,17 +310,18 @@ A smaller number is more important.
 
 ### Good to know
 
-- **A destination stays yours.** The logger keeps its address, so it has to stay in its place, and
-  as it is, until `logger_remove_destination()`. Its `struct logger_stream` has to stay in its place
-  too, and you close the file only after that. You can change the fields of the stream while no
-  other thread logs.
-- **Add and remove a destination** while no other thread logs, calls `logger_is_on()`, adds or
-  removes: the list of the destinations has no lock.
+- **A stream stays open** until `logger_remove_stream()`. Close the file only after that. For
+  another level or another form, remove the stream and add it again.
+- **A destination of your own stays in its place.** The logger keeps its address, so it has to be as
+  it is until `logger_remove_destination()`. A local variable is gone when its function returns, and
+  the next message could crash the program.
+- **Add and remove streams and destinations, and set the time,** while no other thread logs, calls
+  `logger_is_on()`, adds or removes: none of this has a lock.
 - **Your function** can be called by several threads at once. It gives true when the message is
   where it belongs, and false when it is lost. What it logs itself goes nowhere, because it would
   call itself without end. It counts as lost when a destination takes its level. Your function can't
-  add or remove a destination. And it has to return: after a `longjmp()` out of it, every later
-  message of that thread is lost.
+  add or remove a destination or a stream. And it has to return: after a `longjmp()` out of it,
+  every later message of that thread is lost.
 - **A text that comes from outside is never a format.** A name from a file can hold a `%`. Write
   `logger_error(source, name)`, or `logger_log_text(level, source, "%s", name)`.
 - **In a loop that runs often,** `logger_log_text()` costs nearly nothing when nobody listens. Ask
@@ -380,9 +369,12 @@ adds or removes something:
 | `logger_error()`, `logger_warning()`, `logger_info()`, `logger_debug()` | the same, with the level in the name |
 | `logger_log_text()` | sends a message with values in it, as `printf()` writes them. It is in [`include/logger_rule_exceptions.h`](include/logger_rule_exceptions.h) |
 | `logger_is_on()` | tells whether anybody listens at a level |
-| `logger_add_destination()` | adds a `struct logger_destination` |
+| `logger_add_stream()` | writes each message to a stream too, as one line |
+| `logger_remove_stream()` | stops it, so that the stream can be closed |
+| `logger_set_time()` | says who writes the time of a line in the long form |
+| `logger_add_destination()` | adds a `struct logger_destination`, with a function of your own |
 | `logger_remove_destination()` | removes it |
-| `logger_stream_destination()` | gives the destination that writes to a `struct logger_stream` |
+| `logger_write_line()` | writes a message as the line that a stream gets |
 | `logger_lost_count()` | gives the number of messages that got lost |
 | `logger_recorder_start()` | starts to keep all messages in a `struct logger_recorder` |
 | `logger_recorder_take()` | gives those since the last call as one text |
@@ -410,9 +402,9 @@ The last one has the sentence for each answer:
 
 | File | What it does |
 |---|---|
-| `logger_stream.c` | the destination that writes to a stream |
+| `logger_stream.c` | the streams, and the destination of each |
 | `logger_recorder.c` | the destination that keeps the messages for a test |
-| `logger_line.c` | makes one line of text from a message |
+| `logger_line.c` | makes one line of text from a message, with the time when there is one |
 | `logger_status_codes.c` | `logger_status_text()` |
 
 So this happens in `logger_log(LOGGER_WARNING, "calibrate", "only 180 of 200 runs finished.")`:

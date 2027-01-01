@@ -75,7 +75,7 @@ static bool has_room(const struct logger_recorder *recorder, const struct logger
 static bool keep_message(const struct logger_message *message, void *context) {
   struct logger_recorder *recorder = context;
   struct logger_line line;
-  logger_internal_build_line(&line, message, LOGGER_LONG, NULL);
+  logger_internal_build_line(&line, message, LOGGER_LONG, false);
   if (!has_room(recorder, &line)) {
     recorder->missing_count++;
     return false;

@@ -16,11 +16,12 @@
 /**
  * @file logger_line.c
  * @brief A message as one line of text: without control characters, and never cut in the
- *   middle of a letter. logger_stream.c and logger_recorder.c call it.
+ *   middle of a letter. logger_stream.c and logger_recorder.c call it, and so can a program.
  */
 
 #include <stdbool.h>
 #include <string.h>
+#include "logger_destinations.h"
 #include "logger_line.h"
 
 /**
@@ -74,6 +75,17 @@ static const struct level_name level_names[] = {
 };
 
 /**
+ * The function that writes the time; NULL for lines without one. It has no lock: the program
+ * changes it while no other thread logs.
+ */
+static logger_time_function time_function = NULL;
+
+/** {@inheritdoc} */
+void logger_set_time(logger_time_function write_time) {
+  time_function = write_time;
+}
+
+/**
  * Add a text to a line, as far as there is room.
  *
  * @param struct logger_line *line
@@ -97,19 +109,17 @@ static void line_add_text(struct logger_line *line, const char *text) {
  *
  * @param struct logger_line *line
  *   The line.
- * @param logger_time_function write_time
- *   The function that knows the time, or NULL.
  */
-static void line_add_time(struct logger_line *line, logger_time_function write_time) {
-  if (write_time == NULL) {
+static void line_add_time(struct logger_line *line) {
+  if (time_function == NULL) {
     return;
   }
   char text[LOGGER_TIME_SIZE] = "";
-  bool has_time = write_time(text, sizeof(text));
+  bool is_known = time_function(text, sizeof(text));
 
   // strftime() leaves a text without its end when the time doesn't fit.
   text[sizeof(text) - 1] = '\0';
-  if (!has_time || text[0] == '\0') {
+  if (!is_known || text[0] == '\0') {
     return;
   }
   line_add_text(line, text);
@@ -124,11 +134,13 @@ static void line_add_time(struct logger_line *line, logger_time_function write_t
  *   The line, empty.
  * @param const struct logger_message *message
  *   The message.
- * @param logger_time_function write_time
- *   The function that knows the time, or NULL.
+ * @param bool has_time
+ *   Whether the line has the time.
  */
-static void line_add_long_start(struct logger_line *line, const struct logger_message *message, logger_time_function write_time) {
-  line_add_time(line, write_time);
+static void line_add_long_start(struct logger_line *line, const struct logger_message *message, bool has_time) {
+  if (has_time) {
+    line_add_time(line);
+  }
   line_add_text(line, level_names[message->level].long_name);
   line_add_text(line, " ");
   line_add_text(line, message->source);
@@ -273,11 +285,11 @@ static void line_add_cut_mark(struct logger_line *line) {
 }
 
 /** {@inheritdoc} */
-void logger_internal_build_line(struct logger_line *line_out, const struct logger_message *message, enum logger_form form, logger_time_function write_time) {
+void logger_internal_build_line(struct logger_line *line_out, const struct logger_message *message, enum logger_form form, bool has_time) {
   line_out->length = 0;
   line_out->is_cut_off = message->is_cut_off;
   if (form == LOGGER_LONG) {
-    line_add_long_start(line_out, message, write_time);
+    line_add_long_start(line_out, message, has_time);
   } else {
     line_add_text(line_out, level_names[message->level].short_name);
   }
@@ -289,4 +301,41 @@ void logger_internal_build_line(struct logger_line *line_out, const struct logge
   }
   line_out->text[line_out->length] = '\n';
   line_out->length++;
+}
+
+/** {@inheritdoc} */
+bool logger_internal_is_form(enum logger_form form) {
+  return form == LOGGER_SHORT || form == LOGGER_LONG;
+}
+
+/**
+ * Tell whether a message can be written as a line.
+ *
+ * @param const struct logger_message *message
+ *   The message, or NULL.
+ *
+ * @return bool
+ *   true when it is there, and has one of the eight levels, a source and a text; otherwise false.
+ */
+static bool message_is_whole(const struct logger_message *message) {
+  if (message == NULL || message->source == NULL || message->text == NULL) {
+    return false;
+  }
+  return logger_internal_is_level(message->level);
+}
+
+/** {@inheritdoc} */
+size_t logger_write_line(const struct logger_message *message, enum logger_form form, char *line_out, size_t size) {
+  if (line_out == NULL || size == 0) {
+    return 0;
+  }
+  line_out[0] = '\0';
+  if (size <= LOGGER_LINE_SIZE || !message_is_whole(message) || !logger_internal_is_form(form)) {
+    return 0;
+  }
+  struct logger_line line;
+  logger_internal_build_line(&line, message, form, true);
+  memcpy(line_out, line.text, line.length);
+  line_out[line.length] = '\0';
+  return line.length;
 }
