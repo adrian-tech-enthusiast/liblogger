@@ -28,6 +28,7 @@ The compiler finds nothing here:
 - **Adding and removing** give an `enum logger_status` and no 1 for every refusal. 0 is still the good
   answer, and has the name `LOGGER_OK`. So `if (status != 0)` goes on working, and `status == 1` fits
   only some refusals.
+- **A control character from U+0080 to U+009F** is one space in a line, and no longer two.
 - **One time for all streams.** In version 2, one file could have the time and another one not. A
   line in the short form still has none.
 - **A stream can be there once.** Version 2 took the same file twice, with two destinations.

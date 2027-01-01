@@ -28,7 +28,7 @@ from [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424), and the one shared inte
 - **A recorder for your tests:** it keeps the messages as text, so one comparison shows what a
   program said.
 - **Any thread may log.** One line is one write, so the lines of two threads never mix.
-- **No dependencies:** plain C11 and its standard library. It allocates nothing.
+- **Nothing else to install:** plain C11 and its standard library. It allocates nothing.
 
 ## Standards and papers
 
@@ -36,10 +36,12 @@ from [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424), and the one shared inte
 |---|---|---|
 | [RFC 5424, The Syslog Protocol](https://www.rfc-editor.org/rfc/rfc5424) (IETF, 2009, standards track), section 6.2.1, table 2 | the eight levels with their numbers, from 0 for an emergency to 7 for debug | `enum logger_level` |
 | [PSR-3, Logger Interface](https://www.php-fig.org/psr/psr-3/) (PHP-FIG), section 1.1 | the idea of one interface through which every library of a program logs, and of one function that takes the level first | `logger_log()` |
-| [RFC 3629, UTF-8](https://www.rfc-editor.org/rfc/rfc3629) (IETF, 2003, standard 63), section 3, for the letters of ISO 10646 | how many bytes a letter has, so that a line never ends in the middle of one | `logger_write_line()` |
 
 - **Only the levels are from RFC 5424,** which calls them severities, and level 6 "Informational".
   The library doesn't write the message format of syslog, and it sends nothing to a syslog server.
+- **The rules of UTF-8 are in another library,**
+  [libutf8](https://github.com/adrian-tech-enthusiast/libutf8): where a letter ends, and what a
+  control character is.
 - **PSR-3 is for PHP, and has more:** a method for each level, placeholders in a message, and a
   context beside it. Here, four levels have a function with their name, and a message is a finished
   text or one of `printf()`. An unknown level counts as a lost message, where PSR-3 asks for an
@@ -51,8 +53,10 @@ You need a C compiler that has the atomics of C11, such as `gcc` or `clang`. One
 `logger_rule_exceptions.h`, also needs an attribute that these two have. A program for another
 compiler can leave it out.
 
-Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest), and
-`.github/build.sh` fetches it.
+To build the library, you need two more, and `.github/build.sh` fetches them. All of
+[libutf8](https://github.com/adrian-tech-enthusiast/libutf8) is in a header, so it becomes a part of
+liblogger, and a program never needs it. Only the tests need
+[libtest](https://github.com/adrian-tech-enthusiast/libtest).
 
 ## Installation
 
@@ -333,9 +337,9 @@ A smaller number is more important.
   ones can be missing in the count. Without a buffer it is exact: `stderr` has none, and `setvbuf()`
   takes it from a file, as in the example above. That costs no time, because each line is flushed
   anyway.
-- **A message is one line of a stream.** Each control character in it becomes a space, or two when
-  UTF-8 has two bytes for it. A line of more than 1,024 bytes ends with ` [cut off]`. Only the time
-  is cut without this mark, when it has more than 63 bytes.
+- **A message is one line of a stream.** Each control character in it becomes one space. A line of
+  more than 1,024 bytes ends with ` [cut off]`. Only the time is cut without this mark, when it has
+  more than 63 bytes.
 - **A disk that fills up can leave half a line.** The next message that goes through stands right
   behind it.
 - **A pipe whose reader is gone ends the program,** with the signal `SIGPIPE` of POSIX, as when
@@ -412,7 +416,8 @@ So this happens in `logger_log(LOGGER_WARNING, "calibrate", "only 180 of 200 run
 warnings, the call ends there. Otherwise `logger_delivery.c` marks that this thread hands out a
 message, and goes from one destination that takes warnings to the next. It calls the function of
 each one, and counts the message as lost when the answer is false. For a stream, this function is in
-`logger_stream.c`. It lets `logger_line.c` build the line, and writes it with one call.
+`logger_stream.c`. It lets `logger_line.c` build the line, and writes it with one call. The line
+asks libutf8 for each control character, and for the place where it can be cut.
 
 ## Contributing
 

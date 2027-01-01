@@ -21,6 +21,7 @@
 
 #include <stdbool.h>
 #include <string.h>
+#include <utf8.h>
 #include "logger_destinations.h"
 #include "logger_line.h"
 
@@ -33,12 +34,6 @@ static const char cut_mark[] = " [cut off]";
  * The longest line without its line feed.
  */
 #define LINE_LIMIT ((size_t)LOGGER_LINE_SIZE - 1)
-
-/**
- * The most bytes of a letter that can stand at the end of a line without the rest:
- * a letter of UTF-8 has up to four.
- */
-#define LONGEST_LETTER_PART 3
 
 /**
  * The name of a level, in each of the two forms.
@@ -86,7 +81,8 @@ void logger_set_time(logger_time_function write_time) {
 }
 
 /**
- * Add a text to a line, as far as there is room.
+ * Add a text to a line, as far as there is room, with a space for each control character.
+ * Otherwise a line feed would make a second message, and a name from a file could clear the screen.
  *
  * @param struct logger_line *line
  *   The line.
@@ -94,14 +90,16 @@ void logger_set_time(logger_time_function write_time) {
  *   The text.
  */
 static void line_add_text(struct logger_line *line, const char *text) {
-  size_t length = strlen(text);
-  size_t room = LINE_LIMIT - line->length;
-  if (length > room) {
-    length = room;
+  const char *rest = text;
+  while (*rest != '\0' && line->length < LINE_LIMIT) {
+    size_t control_length = utf8_measure_control(rest);
+    line->text[line->length] = (control_length > 0) ? ' ' : *rest;
+    line->length++;
+    rest += (control_length > 0) ? control_length : 1;
+  }
+  if (*rest != '\0') {
     line->is_cut_off = true;
   }
-  memcpy(&line->text[line->length], text, length);
-  line->length += length;
 }
 
 /**
@@ -147,129 +145,8 @@ static void line_add_long_start(struct logger_line *line, const struct logger_me
 }
 
 /**
- * Tell whether a control character of two bytes stands at a place: UTF-8 writes
- * U+0080 to U+009F as c2 80 to c2 9f. A terminal can take them as a command.
- *
- * @param const struct logger_line *line
- *   The line.
- * @param size_t place
- *   The place of the first byte.
- *
- * @return bool
- *   true when it does; otherwise false.
- */
-static bool line_has_two_byte_control(const struct logger_line *line, size_t place) {
-  if (place + 1 >= line->length) {
-    return false;
-  }
-  unsigned char first = (unsigned char)line->text[place];
-  unsigned char second = (unsigned char)line->text[place + 1];
-  return first == 0xc2 && second >= 0x80 && second <= 0x9f;
-}
-
-/**
- * Replace each byte of a control character with a space. Otherwise a line feed
- * would make a second message, and a name from a file could clear the screen.
- *
- * @param struct logger_line *line
- *   The line.
- */
-static void line_replace_controls(struct logger_line *line) {
-  for (size_t i = 0; i < line->length; i++) {
-    // By its number: iscntrl() gives another answer in another language.
-    unsigned char byte = (unsigned char)line->text[i];
-    if (byte < 0x20 || byte == 0x7f) {
-      line->text[i] = ' ';
-    } else if (line_has_two_byte_control(line, i)) {
-      line->text[i] = ' ';
-      line->text[i + 1] = ' ';
-    } else {
-      // It is a part of a letter, and stays.
-    }
-  }
-}
-
-/**
- * Give the number of bytes that a letter of UTF-8 has.
- *
- * @see https://www.rfc-editor.org/rfc/rfc3629
- *   UTF-8, a transformation format of ISO 10646 (2003), section 3.
- *
- * @param unsigned char first_byte
- *   Its first byte.
- *
- * @return size_t
- *   1 to 4. 1 also for 80 to bf, which only stand behind a first byte. No letter begins with
- *   c0, c1 or f5 to ff either: they get the number of the bytes beside them, 2 or 4.
- */
-static size_t letter_size(unsigned char first_byte) {
-  if (first_byte >= 0xf0) {
-    return 4;
-  }
-  if (first_byte >= 0xe0) {
-    return 3;
-  }
-  if (first_byte >= 0xc0) {
-    return 2;
-  }
-  return 1;
-}
-
-/**
- * Give a byte from the end of a line.
- *
- * @param const struct logger_line *line
- *   The line.
- * @param size_t distance
- *   1 for the last byte, 2 for the one before it. A line has the name of its level, so
- *   there are always more than LONGEST_LETTER_PART.
- *
- * @return unsigned char
- *   The byte.
- */
-static unsigned char line_byte_from_end(const struct logger_line *line, size_t distance) {
-  return (unsigned char)line->text[line->length - distance];
-}
-
-/**
- * Count the bytes from the first byte of the last letter to the end of a line, but
- * no more than LONGEST_LETTER_PART.
- *
- * @param const struct logger_line *line
- *   The line.
- *
- * @return size_t
- *   Their number, from 1.
- */
-static size_t line_last_letter_length(const struct logger_line *line) {
-  size_t length = 1;
-  unsigned char byte = line_byte_from_end(line, length);
-
-  // The later bytes of a letter are 80 to bf.
-  while (length < LONGEST_LETTER_PART && byte >= 0x80 && byte <= 0xbf) {
-    length++;
-    byte = line_byte_from_end(line, length);
-  }
-  return length;
-}
-
-/**
- * Remove the last letter of a line when some of its bytes are missing.
- *
- * @param struct logger_line *line
- *   The line.
- */
-static void line_remove_letter_part(struct logger_line *line) {
-  size_t length = line_last_letter_length(line);
-  unsigned char first_byte = line_byte_from_end(line, length);
-  if (letter_size(first_byte) > length) {
-    line->length -= length;
-  }
-}
-
-/**
  * Add the mark that a part of the text is missing. It takes the place of the last
- * letters when the line is full. The caller's snprintf() can have cut a letter too.
+ * letters when the line is full. A text that was cut before can end in the middle of a letter too.
  *
  * @param struct logger_line *line
  *   The line.
@@ -277,10 +154,8 @@ static void line_remove_letter_part(struct logger_line *line) {
 static void line_add_cut_mark(struct logger_line *line) {
   size_t mark_length = sizeof(cut_mark) - 1;
   size_t last_start = LINE_LIMIT - mark_length;
-  if (line->length > last_start) {
-    line->length = last_start;
-  }
-  line_remove_letter_part(line);
+  size_t most_bytes = (line->length < last_start) ? line->length : last_start;
+  line->length = utf8_measure_start(line->text, most_bytes);
   line_add_text(line, cut_mark);
 }
 
@@ -295,7 +170,6 @@ void logger_internal_build_line(struct logger_line *line_out, const struct logge
   }
   line_add_text(line_out, ": ");
   line_add_text(line_out, message->text);
-  line_replace_controls(line_out);
   if (line_out->is_cut_off) {
     line_add_cut_mark(line_out);
   }
