@@ -18,7 +18,7 @@
  * @brief The tests of the sentences for the answers of the library.
  */
 
-#include <stdlib.h>
+#include <stddef.h>
 #include <test.h>
 #include "../include/logger_status_codes.h"
 #include "status_unit_tests.h"
@@ -51,7 +51,7 @@ struct status_case {
 };
 
 /** {@inheritdoc} */
-int run_status_unit_tests(void) {
+size_t run_status_unit_tests(void) {
   static const struct status_case cases[] = {
     {"the sentence of LOGGER_OK", LOGGER_OK, "It worked."},
     {"the sentence of LOGGER_BAD_ARGUMENT", LOGGER_BAD_ARGUMENT, "The call is wrong: something is missing, or the level is unknown."},
@@ -62,10 +62,10 @@ int run_status_unit_tests(void) {
     {"the sentence of a number below the first status", (enum logger_status)-1, "This number is no status of liblogger."},
     {"the sentence of a number behind the last status", (enum logger_status)(LOGGER_INSIDE_A_MESSAGE + 1), "This number is no status of liblogger."},
   };
-  int failure_count = 0;
+  size_t failure_count = 0;
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
     const char *text = logger_status_text(cases[i].status);
     failure_count += unit_test_text(cases[i].name, text, cases[i].text);
   }
-  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  return failure_count;
 }

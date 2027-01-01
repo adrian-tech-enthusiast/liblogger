@@ -21,12 +21,14 @@
 #ifndef STATUS_UNIT_TESTS_H
 #define STATUS_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Look at the sentence of each status, and of two numbers that are none.
  *
- * @return int
- *   EXIT_SUCCESS when all tests passed; otherwise EXIT_FAILURE.
+ * @return size_t
+ *   The number of failed checks.
  */
-int run_status_unit_tests(void);
+size_t run_status_unit_tests(void);
 
 #endif // STATUS_UNIT_TESTS_H

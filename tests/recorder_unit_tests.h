@@ -21,12 +21,14 @@
 #ifndef RECORDER_UNIT_TESTS_H
 #define RECORDER_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Test what a recorder keeps, and that it never looks silent when it isn't.
  *
- * @return int
- *   EXIT_SUCCESS when every test passed; otherwise EXIT_FAILURE.
+ * @return size_t
+ *   The number of failed checks.
  */
-int run_recorder_unit_tests(void);
+size_t run_recorder_unit_tests(void);
 
 #endif // RECORDER_UNIT_TESTS_H

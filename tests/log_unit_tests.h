@@ -21,12 +21,14 @@
 #ifndef LOG_UNIT_TESTS_H
 #define LOG_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Test what logger_log() sends, and what it counts as lost.
  *
- * @return int
- *   EXIT_SUCCESS when every test passed; otherwise EXIT_FAILURE.
+ * @return size_t
+ *   The number of failed checks.
  */
-int run_log_unit_tests(void);
+size_t run_log_unit_tests(void);
 
 #endif // LOG_UNIT_TESTS_H

@@ -22,9 +22,8 @@
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 #include <test.h>
+#include <test_files.h>
 #include "../include/logger.h"
 #include "../include/logger_status_codes.h"
 #include "logger_checks.h"
@@ -45,17 +44,17 @@
  * Add the streams that are refused: each call differs in one thing from a right one. Then remove
  * what isn't there.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_refused_streams(void) {
-  int failure_count = check_add_stream(NULL, LOGGER_DEBUG, LOGGER_BAD_ARGUMENT, "no stream is refused");
+static size_t test_refused_streams(void) {
+  size_t failure_count = check_add_stream(NULL, LOGGER_DEBUG, LOGGER_BAD_ARGUMENT, "no stream is refused");
   failure_count += check_add_stream(stdout, (enum logger_level)-1, LOGGER_BAD_ARGUMENT, "a level below the first one is refused");
   failure_count += check_add_stream(stdout, (enum logger_level)8, LOGGER_BAD_ARGUMENT, "a level above the last one is refused");
   enum logger_status below = logger_add_stream(stdout, LOGGER_DEBUG, (enum logger_form)-1);
   enum logger_status above = logger_add_stream(stdout, LOGGER_DEBUG, (enum logger_form)2);
-  failure_count += unit_test_report("logger_add_stream()", below == LOGGER_BAD_ARGUMENT, "a form below the first one is refused");
-  failure_count += unit_test_report("logger_add_stream()", above == LOGGER_BAD_ARGUMENT, "a form above the last one is refused");
+  failure_count += unit_test_report("logger_add_stream()", "a form below the first one is refused", below == LOGGER_BAD_ARGUMENT);
+  failure_count += unit_test_report("logger_add_stream()", "a form above the last one is refused", above == LOGGER_BAD_ARGUMENT);
   failure_count += check_remove_stream(stdout, LOGGER_NOT_ADDED, "one that was refused isn't there");
   return failure_count + check_remove_stream(NULL, LOGGER_BAD_ARGUMENT, "no stream can't be removed");
 }
@@ -70,17 +69,16 @@ static int test_refused_streams(void) {
  * @param const char *name
  *   Which file it is.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int close_file(FILE *file, const char *expected, const char *name) {
+static size_t close_file(FILE *file, const char *expected, const char *name) {
   if (file == NULL) {
     return 0;
   }
-  size_t length = strlen(expected);
-  int failure_count = unit_test_stream_text(name, file, expected, length);
+  size_t failure_count = unit_test_stream_text(name, file, expected);
   int close_status = fclose(file);
-  return failure_count + unit_test_report(name, close_status == 0, "the file is closed");
+  return failure_count + unit_test_report(name, "the file is closed", close_status == 0);
 }
 
 /**
@@ -89,16 +87,16 @@ static int close_file(FILE *file, const char *expected, const char *name) {
  * @param FILE *const *files
  *   Nine files. None is in the list, and one that couldn't be opened fails a test.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int check_places(FILE *const *files) {
+static size_t check_places(FILE *const *files) {
   int refused_count = 0;
   for (int i = 0; i < LOGGER_DESTINATION_LIMIT; i++) {
     enum logger_status status = logger_add_stream(files[i], LOGGER_INFO, LOGGER_SHORT);
     refused_count += (status == LOGGER_OK) ? 0 : 1;
   }
-  int failure_count = unit_test_report("logger_add_stream()", refused_count == 0, "eight new ones are added");
+  size_t failure_count = unit_test_report("logger_add_stream()", "eight new ones are added", refused_count == 0);
   failure_count += check_add_stream(files[8], LOGGER_INFO, LOGGER_NO_ROOM, "a ninth one is refused");
   failure_count += check_add_stream(files[7], LOGGER_INFO, LOGGER_ADDED_ALREADY, "one that is there already is refused");
   failure_count += check_add_stream(files[7], (enum logger_level)8, LOGGER_BAD_ARGUMENT, "an unknown level is the answer before all others");
@@ -120,21 +118,21 @@ static int check_places(FILE *const *files) {
 /**
  * Add eight streams and more, and look at what each of them got.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_many(void) {
+static size_t test_many(void) {
   FILE *files[STREAM_COUNT];
   for (int i = 0; i < STREAM_COUNT; i++) {
     files[i] = tmpfile();
   }
-  int failure_count = check_places(files);
+  size_t failure_count = check_places(files);
   int left_count = 0;
   for (int i = 1; i < STREAM_COUNT; i++) {
     enum logger_status status = logger_remove_stream(files[i]);
     left_count += (status == LOGGER_OK) ? 0 : 1;
   }
-  failure_count += unit_test_report("logger_remove_stream()", left_count == 0, "the eight that are left are removed");
+  failure_count += unit_test_report("logger_remove_stream()", "the eight that are left are removed", left_count == 0);
   failure_count += close_file(files[0], "Info: first\n", "the stream that was removed after the first message");
   for (int i = 1; i < LOGGER_DESTINATION_LIMIT; i++) {
     char name[40];
@@ -163,15 +161,15 @@ static bool write_noon(char *text_out, size_t size) {
 /**
  * Log to two streams with other levels and other forms, with a time and without.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_two_streams(void) {
+static size_t test_two_streams(void) {
   FILE *screen = tmpfile();
   FILE *file = tmpfile();
-  int failure_count = check_add_stream(screen, LOGGER_WARNING, LOGGER_OK, "one for warnings in the short form");
+  size_t failure_count = check_add_stream(screen, LOGGER_WARNING, LOGGER_OK, "one for warnings in the short form");
   enum logger_status status = logger_add_stream(file, LOGGER_INFO, LOGGER_LONG);
-  failure_count += unit_test_report("logger_add_stream()", status == LOGGER_OK, "one for everything but details in the long form");
+  failure_count += unit_test_report("logger_add_stream()", "one for everything but details in the long form", status == LOGGER_OK);
   logger_warning("tests", "no time yet");
   logger_set_time(write_noon);
   logger_warning("tests", "a warning\twith a tab");
@@ -244,21 +242,21 @@ static bool change_streams(const struct logger_message *message, void *context) 
 /**
  * Change the streams from inside the function of a destination. Both calls are refused.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_calls_from_inside(void) {
+static size_t test_calls_from_inside(void) {
   struct stream_changer changer = {.remove_status = LOGGER_OK, .add_status = LOGGER_OK};
   const struct logger_destination destination = {.write_message = change_streams, .context = &changer, .lowest_level = LOGGER_NOTICE};
 
   // Nobody writes to stdin: it takes emergencies only.
-  int failure_count = check_add_stream(stdin, LOGGER_EMERGENCY, LOGGER_OK, "a stream that the function wants to remove");
+  size_t failure_count = check_add_stream(stdin, LOGGER_EMERGENCY, LOGGER_OK, "a stream that the function wants to remove");
   failure_count += check_add(&destination, LOGGER_OK, "a function that changes the streams");
   logger_log(LOGGER_NOTICE, "tests", "a text");
-  failure_count += unit_test_report("a function that changes the streams", changer.remove_status == LOGGER_INSIDE_A_MESSAGE, "it can't remove one");
-  failure_count += unit_test_report("a function that changes the streams", changer.add_status == LOGGER_INSIDE_A_MESSAGE, "it can't add one");
-  failure_count += unit_test_report("a function that changes the streams", changer.empty_remove_status == LOGGER_INSIDE_A_MESSAGE, "removing NULL has the same answer");
-  failure_count += unit_test_report("a function that changes the streams", changer.empty_add_status == LOGGER_INSIDE_A_MESSAGE, "adding NULL has the same answer");
+  failure_count += unit_test_report("a function that changes the streams", "it can't remove one", changer.remove_status == LOGGER_INSIDE_A_MESSAGE);
+  failure_count += unit_test_report("a function that changes the streams", "it can't add one", changer.add_status == LOGGER_INSIDE_A_MESSAGE);
+  failure_count += unit_test_report("a function that changes the streams", "removing NULL has the same answer", changer.empty_remove_status == LOGGER_INSIDE_A_MESSAGE);
+  failure_count += unit_test_report("a function that changes the streams", "adding NULL has the same answer", changer.empty_add_status == LOGGER_INSIDE_A_MESSAGE);
   failure_count += check_remove(&destination, LOGGER_OK, "the function that changes the streams");
   return failure_count + check_remove_stream(stdin, LOGGER_OK, "the program can remove it after the message");
 }
@@ -289,23 +287,23 @@ static int log_and_count_changes(void) {
  * @param const char *name
  *   What is checked.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int check_full_disk(FILE *full, const char *name) {
+static size_t check_full_disk(FILE *full, const char *name) {
   struct receiver receiver = {.answer = true};
   struct logger_destination second = receiver_destination(&receiver, LOGGER_INFO);
-  int failure_count = check_add_stream(full, LOGGER_INFO, LOGGER_OK, name);
+  size_t failure_count = check_add_stream(full, LOGGER_INFO, LOGGER_OK, name);
   enum logger_status add_status = logger_add_destination(&second);
-  failure_count += unit_test_report(name, add_status == LOGGER_OK, "a second destination stands behind it");
+  failure_count += unit_test_report(name, "a second destination stands behind it", add_status == LOGGER_OK);
   size_t lost_before = logger_lost_count();
   int change_count = log_and_count_changes();
   size_t lost_count = logger_lost_count() - lost_before;
-  failure_count += unit_test_report(name, lost_count == MESSAGE_COUNT, "each of 100 messages counts as lost");
-  failure_count += unit_test_report(name, receiver.message_count == MESSAGE_COUNT, "the second destination gets all of them");
-  failure_count += unit_test_report(name, change_count == 0, "errno is as it was before");
+  failure_count += unit_test_report(name, "each of 100 messages counts as lost", lost_count == MESSAGE_COUNT);
+  failure_count += unit_test_report(name, "the second destination gets all of them", receiver.message_count == MESSAGE_COUNT);
+  failure_count += unit_test_report(name, "errno is as it was before", change_count == 0);
   enum logger_status remove_status = logger_remove_destination(&second);
-  failure_count += unit_test_report(name, remove_status == LOGGER_OK, "the second destination is removed");
+  failure_count += unit_test_report(name, "the second destination is removed", remove_status == LOGGER_OK);
   return failure_count + check_remove_stream(full, LOGGER_OK, name);
 }
 
@@ -318,16 +316,16 @@ static int check_full_disk(FILE *full, const char *name) {
  * @param const char *name
  *   What is checked.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_full_disk(int mode, const char *name) {
+static size_t test_full_disk(int mode, const char *name) {
   FILE *full = unit_test_open_full_disk();
   if (full == NULL) {
-    return unit_test_report(name, 0, "/dev/full is there");
+    return unit_test_report(name, "/dev/full is there", false);
   }
   int buffer_status = setvbuf(full, NULL, mode, BUFSIZ);
-  int failure_count = unit_test_report(name, buffer_status == 0, "the stream is buffered as asked");
+  size_t failure_count = unit_test_report(name, "the stream is buffered as asked", buffer_status == 0);
   failure_count += check_full_disk(full, name);
 
   // Its last lines may still wait for the full disk.
@@ -339,35 +337,35 @@ static int test_full_disk(int mode, const char *name) {
  * Let a stream fail, and then work again. Its mark for an error stays set, and must
  * not make the later messages count as lost.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_old_error(void) {
+static size_t test_old_error(void) {
   FILE *stream = fopen("/dev/null", "w");
   if (stream == NULL) {
-    return unit_test_report("an old error", 0, "/dev/null is there");
+    return unit_test_report("an old error", "/dev/null is there", false);
   }
 
   // Reading from a stream that can only write fails, and sets the mark.
   int letter = fgetc(stream);
   bool has_error = (ferror(stream) != 0);
-  int failure_count = unit_test_report("an old error", letter == EOF && has_error, "the stream has failed once");
+  size_t failure_count = unit_test_report("an old error", "the stream has failed once", letter == EOF && has_error);
   failure_count += check_add_stream(stream, LOGGER_INFO, LOGGER_OK, "a stream with an old error");
   size_t lost_count = count_lost(LOGGER_INFO);
-  failure_count += unit_test_report("an old error", lost_count == 0, "a message after it isn't lost");
+  failure_count += unit_test_report("an old error", "a message after it isn't lost", lost_count == 0);
   failure_count += check_remove_stream(stream, LOGGER_OK, "the stream with an old error");
   int close_status = fclose(stream);
-  return failure_count + unit_test_report("an old error", close_status == 0, "the stream is closed");
+  return failure_count + unit_test_report("an old error", "the stream is closed", close_status == 0);
 }
 
 /** {@inheritdoc} */
-int run_stream_unit_tests(void) {
-  int failure_count = test_refused_streams();
+size_t run_stream_unit_tests(void) {
+  size_t failure_count = test_refused_streams();
   failure_count += test_many();
   failure_count += test_two_streams();
   failure_count += test_calls_from_inside();
   failure_count += test_full_disk(_IOFBF, "a full disk, and a stream with a buffer");
   failure_count += test_full_disk(_IONBF, "a full disk, and a stream without one");
   failure_count += test_old_error();
-  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  return failure_count;
 }

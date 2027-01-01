@@ -21,13 +21,15 @@
 #ifndef DESTINATION_UNIT_TESTS_H
 #define DESTINATION_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Test how destinations are added and removed, and what happens when one of them
  * fails or logs something itself.
  *
- * @return int
- *   EXIT_SUCCESS when every test passed; otherwise EXIT_FAILURE.
+ * @return size_t
+ *   The number of failed checks.
  */
-int run_destination_unit_tests(void);
+size_t run_destination_unit_tests(void);
 
 #endif // DESTINATION_UNIT_TESTS_H

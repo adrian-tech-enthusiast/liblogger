@@ -24,27 +24,27 @@
 #include "logger_checks.h"
 
 /** {@inheritdoc} */
-int check_add(const struct logger_destination *destination, enum logger_status expected_status, const char *name) {
+size_t check_add(const struct logger_destination *destination, enum logger_status expected_status, const char *name) {
   enum logger_status status = logger_add_destination(destination);
-  return unit_test_report("logger_add_destination()", status == expected_status, name);
+  return unit_test_report("logger_add_destination()", name, status == expected_status);
 }
 
 /** {@inheritdoc} */
-int check_remove(const struct logger_destination *destination, enum logger_status expected_status, const char *name) {
+size_t check_remove(const struct logger_destination *destination, enum logger_status expected_status, const char *name) {
   enum logger_status status = logger_remove_destination(destination);
-  return unit_test_report("logger_remove_destination()", status == expected_status, name);
+  return unit_test_report("logger_remove_destination()", name, status == expected_status);
 }
 
 /** {@inheritdoc} */
-int check_add_stream(FILE *stream, enum logger_level lowest_level, enum logger_status expected_status, const char *name) {
+size_t check_add_stream(FILE *stream, enum logger_level lowest_level, enum logger_status expected_status, const char *name) {
   enum logger_status status = logger_add_stream(stream, lowest_level, LOGGER_SHORT);
-  return unit_test_report("logger_add_stream()", status == expected_status, name);
+  return unit_test_report("logger_add_stream()", name, status == expected_status);
 }
 
 /** {@inheritdoc} */
-int check_remove_stream(const FILE *stream, enum logger_status expected_status, const char *name) {
+size_t check_remove_stream(const FILE *stream, enum logger_status expected_status, const char *name) {
   enum logger_status status = logger_remove_stream(stream);
-  return unit_test_report("logger_remove_stream()", status == expected_status, name);
+  return unit_test_report("logger_remove_stream()", name, status == expected_status);
 }
 
 /** {@inheritdoc} */

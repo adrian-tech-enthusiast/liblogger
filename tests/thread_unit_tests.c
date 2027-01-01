@@ -21,10 +21,11 @@
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <threads.h>
 #include <test.h>
+#include <test_files.h>
+#include <test_threads.h>
 #include "../include/logger.h"
 #include "../include/logger_rule_exceptions.h"
 #include "../include/logger_status_codes.h"
@@ -54,16 +55,16 @@ struct meeting {
   /**
    * How many messages came.
    *
-   * @var atomic_int message_count.
+   * @var atomic_size_t message_count.
    */
-  atomic_int message_count;
+  atomic_size_t message_count;
 
   /**
-   * 1 once the second thread has logged its message.
+   * True once the second thread has logged its message.
    *
-   * @var atomic_int is_second_done.
+   * @var atomic_bool is_second_done.
    */
-  atomic_int is_second_done;
+  atomic_bool is_second_done;
 };
 
 /**
@@ -80,11 +81,11 @@ struct meeting {
 static bool wait_for_second(const struct logger_message *message, void *context) {
   struct meeting *meeting = context;
   (void)message;
-  int count_before = atomic_fetch_add(&meeting->message_count, 1);
+  size_t count_before = atomic_fetch_add(&meeting->message_count, 1);
   if (count_before > 0) {
     return true;
   }
-  return unit_test_wait_for(&meeting->is_second_done, 1) != 0;
+  return unit_test_is_set(&meeting->is_second_done);
 }
 
 /**
@@ -117,9 +118,9 @@ static bool meet_first(struct meeting *meeting) {
   if (start_status != thrd_success) {
     return false;
   }
-  bool is_first_inside = (unit_test_wait_for(&meeting->message_count, 1) != 0);
+  bool is_first_inside = unit_test_has_reached(&meeting->message_count, 1);
   logger_log(LOGGER_INFO, "tests", "a text");
-  atomic_store(&meeting->is_second_done, 1);
+  atomic_store(&meeting->is_second_done, true);
   int join_status = thrd_join(first, NULL);
   return is_first_inside && join_status == thrd_success;
 }
@@ -128,19 +129,19 @@ static bool meet_first(struct meeting *meeting) {
  * Let two threads meet inside a destination. That must not look as if the destination
  * itself had logged.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_meeting(void) {
-  struct meeting meeting = {.message_count = 0, .is_second_done = 0};
+static size_t test_meeting(void) {
+  struct meeting meeting = {.message_count = 0, .is_second_done = false};
   const struct logger_destination destination = {.write_message = wait_for_second, .context = &meeting, .lowest_level = LOGGER_INFO};
-  int failure_count = check_add(&destination, LOGGER_OK, "a destination where two threads meet");
+  size_t failure_count = check_add(&destination, LOGGER_OK, "a destination where two threads meet");
   size_t lost_before = logger_lost_count();
   bool have_met = meet_first(&meeting);
   size_t lost_count = logger_lost_count() - lost_before;
-  int message_count = atomic_load(&meeting.message_count);
-  failure_count += unit_test_report("two threads", have_met, "one is inside the destination while the other one logs");
-  failure_count += unit_test_report("two threads", message_count == 2 && lost_count == 0, "a message arrives while another thread is inside the destination");
+  size_t message_count = atomic_load(&meeting.message_count);
+  failure_count += unit_test_report("two threads", "one is inside the destination while the other one logs", have_met);
+  failure_count += unit_test_report("two threads", "a message arrives while another thread is inside the destination", message_count == 2 && lost_count == 0);
   return failure_count + check_remove(&destination, LOGGER_OK, "the destination where two threads meet");
 }
 
@@ -187,10 +188,10 @@ static bool count_and_lose(const struct logger_message *message, void *context) 
  * @param void *argument
  *   Not used.
  *
- * @return int
- *   0.
+ * @return size_t
+ *   0: the thread makes no check of its own.
  */
-static int log_messages(void *argument) {
+static size_t log_messages(void *argument) {
   (void)argument;
   for (int i = 0; i < MESSAGE_COUNT; i++) {
     logger_log(LOGGER_INFO, "tests", "a text");
@@ -201,20 +202,20 @@ static int log_messages(void *argument) {
 /**
  * Lose messages on eight threads at once.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_lost_count(void) {
+static size_t test_lost_count(void) {
   atomic_int message_count = 0;
   struct logger_destination destination = {count_and_lose, &message_count, LOGGER_INFO};
-  int failure_count = check_add(&destination, LOGGER_OK, "a destination that loses everything");
+  size_t failure_count = check_add(&destination, LOGGER_OK, "a destination that loses everything");
   size_t lost_before = logger_lost_count();
   size_t failed_count = run_on_all_threads(log_messages);
   size_t lost_count = logger_lost_count() - lost_before;
   int got_count = atomic_load(&message_count);
-  failure_count += unit_test_report("eight threads", failed_count == 0, "all of them run at once");
-  failure_count += unit_test_report("eight threads", got_count == THREAD_COUNT * MESSAGE_COUNT, "each of 40000 messages arrives");
-  failure_count += unit_test_report("eight threads", lost_count == THREAD_COUNT * MESSAGE_COUNT, "each lost one is counted");
+  failure_count += unit_test_report("eight threads", "all of them run at once", failed_count == 0);
+  failure_count += unit_test_report("eight threads", "each of 40000 messages arrives", got_count == THREAD_COUNT * MESSAGE_COUNT);
+  failure_count += unit_test_report("eight threads", "each lost one is counted", lost_count == THREAD_COUNT * MESSAGE_COUNT);
   return failure_count + check_remove(&destination, LOGGER_OK, "the destination that loses everything");
 }
 
@@ -224,10 +225,10 @@ static int test_lost_count(void) {
  * @param void *argument
  *   The number of the thread, an int.
  *
- * @return int
- *   0.
+ * @return size_t
+ *   0: the thread makes no check of its own.
  */
-static int log_lines(void *argument) {
+static size_t log_lines(void *argument) {
   const int *number = argument;
   for (int i = 0; i < LINE_COUNT; i++) {
     logger_log_text(LOGGER_INFO, "tests", "line %d of thread %d.", i, *number);
@@ -292,61 +293,61 @@ static int count_right_lines(FILE *stream) {
  * @param const char *name
  *   Where it leads.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int check_lines_of_all_threads(FILE *stream, const char *name) {
-  int failure_count = check_add_stream(stream, LOGGER_INFO, LOGGER_OK, name);
+static size_t check_lines_of_all_threads(FILE *stream, const char *name) {
+  size_t failure_count = check_add_stream(stream, LOGGER_INFO, LOGGER_OK, name);
   size_t failed_count = run_on_all_threads(log_lines);
-  failure_count += unit_test_report(name, failed_count == 0, "all of them write at once");
+  failure_count += unit_test_report(name, "all of them write at once", failed_count == 0);
   return failure_count + check_remove_stream(stream, LOGGER_OK, name);
 }
 
 /**
  * Let eight threads write to one file.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_one_file(void) {
+static size_t test_one_file(void) {
   FILE *file = tmpfile();
   if (file == NULL) {
-    return unit_test_report("eight threads", 0, "a file for their lines");
+    return unit_test_report("eight threads", "a file for their lines", false);
   }
-  int failure_count = check_lines_of_all_threads(file, "eight threads and one file");
+  size_t failure_count = check_lines_of_all_threads(file, "eight threads and one file");
   int seek_status = fseek(file, 0, SEEK_SET);
   int right_count = count_right_lines(file);
   int close_status = fclose(file);
-  return failure_count + unit_test_report("eight threads", seek_status == 0 && close_status == 0 && right_count == THREAD_COUNT * LINE_COUNT, "each of 8000 lines is whole, and in its order");
+  return failure_count + unit_test_report("eight threads", "each of 8000 lines is whole, and in its order", seek_status == 0 && close_status == 0 && right_count == THREAD_COUNT * LINE_COUNT);
 }
 
 /**
  * Let eight threads write to a disk that is full, through a stream without a buffer.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_full_disk_on_threads(void) {
+static size_t test_full_disk_on_threads(void) {
   FILE *full = unit_test_open_full_disk();
   if (full == NULL) {
-    return unit_test_report("eight threads", 0, "/dev/full is there");
+    return unit_test_report("eight threads", "/dev/full is there", false);
   }
   int buffer_status = setvbuf(full, NULL, _IONBF, 0);
   size_t lost_before = logger_lost_count();
-  int failure_count = check_lines_of_all_threads(full, "eight threads and a full disk");
+  size_t failure_count = check_lines_of_all_threads(full, "eight threads and a full disk");
   size_t lost_count = logger_lost_count() - lost_before;
 
   // Without a buffer nothing is left to write.
   int close_status = fclose(full);
-  failure_count += unit_test_report("eight threads", buffer_status == 0 && close_status == 0, "the stream has no buffer, and is closed");
-  return failure_count + unit_test_report("eight threads", lost_count == THREAD_COUNT * LINE_COUNT, "each of 8000 lines that a full disk loses is counted");
+  failure_count += unit_test_report("eight threads", "the stream has no buffer, and is closed", buffer_status == 0 && close_status == 0);
+  return failure_count + unit_test_report("eight threads", "each of 8000 lines that a full disk loses is counted", lost_count == THREAD_COUNT * LINE_COUNT);
 }
 
 /** {@inheritdoc} */
-int run_thread_unit_tests(void) {
-  int failure_count = test_meeting();
+size_t run_thread_unit_tests(void) {
+  size_t failure_count = test_meeting();
   failure_count += test_lost_count();
   failure_count += test_one_file();
   failure_count += test_full_disk_on_threads();
-  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  return failure_count;
 }
