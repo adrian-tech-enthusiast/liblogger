@@ -20,8 +20,10 @@ from [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424), and the one shared inte
 - **A log call never fails for its caller,** and `errno` stays as it was. What gets lost is counted.
 - **Each refusal says why:** a call that adds or removes something gives a status, and
   `logger_status_text()` has a sentence for it.
-- **A text that was cut off says so,** and nobody has to check it: you hand over what `snprintf()`
-  returned. The cut never stands in the middle of a letter of UTF-8.
+- **A message with numbers is one call,** as with `printf()`, and the compiler compares each value
+  with the format. Nothing is formatted when nobody listens.
+- **A text that is too long says so,** with ` [cut off]` at its end. The cut never stands in the
+  middle of a letter of UTF-8.
 - **A recorder for your tests:** it keeps the messages as text, so one comparison shows what a
   program said.
 - **Any thread may log.** One line is one write, so the lines of two threads never mix.
@@ -38,12 +40,15 @@ from [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424), and the one shared inte
 - **Only the levels are from RFC 5424,** which calls them severities, and level 6 "Informational".
   The library doesn't write the message format of syslog, and it sends nothing to a syslog server.
 - **PSR-3 is for PHP, and has more:** a method for each level, placeholders in a message, and a
-  context beside it. Here, a message is a finished text. An unknown level counts as a lost message,
-  where PSR-3 asks for an exception.
+  context beside it. Here, four levels have a function with their name, and a message is a finished
+  text or one of `printf()`. An unknown level counts as a lost message, where PSR-3 asks for an
+  exception.
 
 ## Requirements
 
-You need a C compiler that has the atomics of C11, such as `gcc` or `clang`.
+You need a C compiler that has the atomics of C11, such as `gcc` or `clang`. One header,
+`logger_rule_exceptions.h`, also needs an attribute that these two have. A program for another
+compiler can leave it out.
 
 Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest), and
 `.github/build.sh` fetches it.
@@ -54,13 +59,13 @@ The newest version is on the [releases
 page](https://github.com/adrian-tech-enthusiast/liblogger/releases). These commands install version
 2.2.0:
 
-1. Download the library and its three headers:
+1. Download the library and its four headers:
 
    ```bash
    VERSION=v2.2.0
    sudo curl -fL https://github.com/adrian-tech-enthusiast/liblogger/releases/download/$VERSION/liblogger.so.2 -o /usr/local/lib/liblogger.so.2
    sudo ln -sf liblogger.so.2 /usr/local/lib/liblogger.so
-   for header in logger logger_recorder logger_status_codes; do
+   for header in logger logger_recorder logger_rule_exceptions logger_status_codes; do
      sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/liblogger/$VERSION/include/$header.h -o /usr/local/include/$header.h
    done
    ```
@@ -84,6 +89,7 @@ the library yourself, clone the repository, run `.github/build.sh`, and then
 #include <stdio.h>
 #include <stdlib.h>
 #include <logger.h>
+#include <logger_rule_exceptions.h>
 
 // The logger keeps the address of both, so they are static: a local variable is gone when
 // start_logging() returns, and the first message could crash the program.
@@ -106,12 +112,11 @@ int main(void) {
     return EXIT_FAILURE;
   }
 
-  char text[100];
-  int length = snprintf(text, sizeof(text), "only %d of %d runs finished.", 180, 200);
-  logger_log_formatted(LOGGER_WARNING, "calibrate", text, length);
+  logger_log_text(LOGGER_WARNING, "calibrate", "only %d of %d runs finished.", 180, 200);
+  logger_error("calibrate", "the file with the results is missing.");
 
-  // A text that is finished already. Nobody listens to this one.
-  logger_log(LOGGER_DEBUG, "calibrate", "the last run is over.");
+  // Nobody listens to this one.
+  logger_debug("calibrate", "the last run is over.");
 
   status = logger_remove_destination(&screen);
   return (status == LOGGER_OK) ? EXIT_SUCCESS : EXIT_FAILURE;
@@ -122,7 +127,12 @@ It prints:
 
 ```text
 Warning: only 180 of 200 runs finished.
+Error: the file with the results is missing.
 ```
+
+`logger_log_text()` has a header of its own. It takes any number of values, and has an attribute for
+the compiler. Both aren't in the rules for the code of this library, and the header says why it has
+them all the same. In your program, the compiler warns when a value doesn't fit its `%d` or `%s`.
 
 ### Example: everything in a file, with the time
 
@@ -170,8 +180,8 @@ int main(void) {
     return EXIT_FAILURE;
   }
 
-  logger_log(LOGGER_INFO, "calibrate", "200 runs start.");
-  logger_log(LOGGER_WARNING, "calibrate", "only 180 of 200 runs finished.");
+  logger_info("calibrate", "200 runs start.");
+  logger_warning("calibrate", "only 180 of 200 runs finished.");
 
   // First the destination, then its file.
   status = logger_remove_destination(&file);
@@ -222,8 +232,8 @@ int main(void) {
     return EXIT_FAILURE;
   }
 
-  logger_log(LOGGER_INFO, "calibrate", "200 runs start.");
-  logger_log(LOGGER_WARNING, "calibrate", "only 180 of 200 runs finished.");
+  logger_info("calibrate", "200 runs start.");
+  logger_warning("calibrate", "only 180 of 200 runs finished.");
   status = logger_remove_destination(&counter);
 
   printf("%d warning.\n", warning_count);
@@ -252,7 +262,7 @@ and sees the level, the source, the words, and whether there was a second messag
 // The function that is tested.
 static int set_rate(double rate) {
   if (!(rate >= 0.0)) {
-    logger_log(LOGGER_ERROR, "settings", "the rate is below 0.");
+    logger_error("settings", "the rate is below 0.");
     return 1;
   }
   return 0;
@@ -323,8 +333,10 @@ A smaller number is more important.
   call itself without end. It counts as lost when a destination takes its level. Your function can't
   add or remove a destination. And it has to return: after a `longjmp()` out of it, every later
   message of that thread is lost.
-- **In a loop that runs often,** ask `logger_is_on()` first. Otherwise `snprintf()` builds a text
-  that nobody wants.
+- **A text that comes from outside is never a format.** A name from a file can hold a `%`. Write
+  `logger_error(source, name)`, or `logger_log_text(level, source, "%s", name)`.
+- **In a loop that runs often,** `logger_log_text()` costs nearly nothing when nobody listens. Ask
+  `logger_is_on()` yourself before you build a text in another way.
 - **Never log in a signal handler:** a destination may write to a stream, and that isn't allowed
   there.
 - **`logger_lost_count()`** tells how many messages got lost. A program can look at it before it
@@ -335,11 +347,6 @@ A smaller number is more important.
 - **A message is one line of a stream.** Each control character in it becomes a space, or two when
   UTF-8 has two bytes for it. A line of more than 1,024 bytes ends with ` [cut off]`. Only the time
   is cut without this mark, when it has more than 63 bytes.
-- **`logger_log_formatted()` formats nothing.** It takes the text that `snprintf()` has written, and
-  the number that `snprintf()` returned. With a smaller number than the length of the text, as in
-  `logger_log_formatted(level, source, "only %d runs finished.", 3)`, the message says only that it
-  is longer than its given length. Nobody notices two others: `sizeof(text)` calls every text cut
-  off, and `strlen(text)` none.
 - **A disk that fills up can leave half a line.** The next message that goes through stands right
   behind it.
 - **A pipe whose reader is gone ends the program,** with the signal `SIGPIPE` of POSIX, as when
@@ -370,7 +377,8 @@ adds or removes something:
 | Function | What it does |
 |---|---|
 | `logger_log()` | sends a message to each destination that takes its level |
-| `logger_log_formatted()` | sends a message whose text `snprintf()` has written |
+| `logger_error()`, `logger_warning()`, `logger_info()`, `logger_debug()` | the same, with the level in the name |
+| `logger_log_text()` | sends a message with values in it, as `printf()` writes them. It is in [`include/logger_rule_exceptions.h`](include/logger_rule_exceptions.h) |
 | `logger_is_on()` | tells whether anybody listens at a level |
 | `logger_add_destination()` | adds a `struct logger_destination` |
 | `logger_remove_destination()` | removes it |
@@ -393,7 +401,7 @@ nothing:
 
 | File | What it does |
 |---|---|
-| `logger.c` | takes a message from the program: is the call right, and does anybody listen? |
+| `logger.c` | takes a message from the program, and formats it: is the call right, and does anybody listen? |
 | `logger_delivery.c` | hands the message to each destination that takes its level, and counts lost ones |
 | `logger_destinations.c` | the list of destinations: who listens, and from which level on |
 

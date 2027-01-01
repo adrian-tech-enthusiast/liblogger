@@ -26,6 +26,7 @@
 #include <threads.h>
 #include <test.h>
 #include "../include/logger.h"
+#include "../include/logger_rule_exceptions.h"
 #include "../include/logger_status_codes.h"
 #include "logger_checks.h"
 #include "thread_unit_tests.h"
@@ -229,9 +230,7 @@ static int test_lost_count(void) {
 static int log_lines(void *argument) {
   const int *number = argument;
   for (int i = 0; i < LINE_COUNT; i++) {
-    char text[80];
-    int length = snprintf(text, sizeof(text), "line %d of thread %d.", i, *number);
-    logger_log_formatted(LOGGER_INFO, "tests", text, length);
+    logger_log_text(LOGGER_INFO, "tests", "line %d of thread %d.", i, *number);
   }
   return 0;
 }

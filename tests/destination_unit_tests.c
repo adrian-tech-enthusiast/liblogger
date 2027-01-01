@@ -24,6 +24,7 @@
 #include <string.h>
 #include <test.h>
 #include "../include/logger.h"
+#include "../include/logger_rule_exceptions.h"
 #include "../include/logger_status_codes.h"
 #include "destination_unit_tests.h"
 #include "logger_checks.h"
@@ -275,7 +276,7 @@ static bool log_again(const struct logger_message *message, void *context) {
   (*call_count)++;
   logger_log(LOGGER_ERROR, "tests", "a message about a message");
   logger_log(LOGGER_DEBUG, "tests", "a message for nobody");
-  logger_log_formatted(LOGGER_DEBUG, "tests", "a second one", 12);
+  logger_log_text(LOGGER_DEBUG, "tests", "message %d for nobody", 2);
   return true;
 }
 

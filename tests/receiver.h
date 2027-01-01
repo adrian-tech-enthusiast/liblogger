@@ -47,9 +47,9 @@ struct receiver {
   /**
    * The text of the last one.
    *
-   * @var char text[100].
+   * @var char text[LOGGER_LINE_SIZE + 1].
    */
-  char text[100];
+  char text[LOGGER_LINE_SIZE + 1];
 
   /**
    * What the destination answers: true, or false for a message that is lost.

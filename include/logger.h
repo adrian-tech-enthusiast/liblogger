@@ -127,15 +127,16 @@ struct logger_message {
   const char *source;
 
   /**
-   * The text as the caller wrote it, whole, however long it is.
+   * The text as the caller wrote it, whole, however long it is. Only logger_log_text()
+   * cuts one, see below.
    *
    * @var const char *text.
    */
   const char *text;
 
   /**
-   * true when the text was too long for the caller's own block, so that its end is
-   * missing; otherwise false.
+   * true when the text of logger_log_text() was too long, so that its end is missing;
+   * otherwise false.
    *
    * @var bool is_cut_off.
    */
@@ -272,6 +273,8 @@ struct logger_stream {
  * A level that isn't one of the eight, and NULL for the source or the text, send
  * nothing, and count as a lost message.
  *
+ * For a text with numbers in it, see logger_log_text() in logger_rule_exceptions.h.
+ *
  * @param enum logger_level level
  *   How important the message is.
  * @param const char *source
@@ -282,40 +285,50 @@ struct logger_stream {
 void logger_log(enum logger_level level, const char *source, const char *text);
 
 /**
- * Send a message whose text snprintf() has written already: this function formats
- * nothing. With the number that snprintf() returned, it sees by itself whether the text
- * was cut off, could not be written, or isn't the one that snprintf() wrote:
+ * Send an error: something failed, and the program goes on. It is logger_log() with the level
+ * LOGGER_ERROR.
  *
- *   int length = snprintf(text, sizeof(text), "only %d runs finished.", count);
- *   logger_log_formatted(LOGGER_WARNING, "calibrate", text, length);
- *
- * It sends nothing in the same cases as logger_log().
- *
- * @param enum logger_level level
- *   How important the message is.
  * @param const char *source
  *   Which part of the program speaks.
  * @param const char *text
- *   The text.
- * @param int length
- *   The number that snprintf() returned: how long the whole text is, also when the array
- *   had no room for all of it.
- *
- *   - When it is larger than the length of the text, the message says that the text was
- *     cut off.
- *   - When it is smaller, it isn't what snprintf() returned, such as the 3 in
- *     logger_log_formatted(level, source, "only %d runs finished.", 3). The message says that
- *     it is longer than its given length, and the text isn't sent.
- *   - When it is negative, snprintf() failed. Then nobody reads the text, and the message
- *     says that it could not be written.
- *   - Nobody notices another number: sizeof(text) calls every text cut off, and strlen(text)
- *     none.
+ *   The text. It is no format: a "%" in it is a letter like any other.
  */
-void logger_log_formatted(enum logger_level level, const char *source, const char *text, int length);
+void logger_error(const char *source, const char *text);
 
 /**
- * Tell whether anybody listens. A loop that runs often asks before it builds a
- * text that nobody wants.
+ * Send a warning: something looks odd, and nothing has failed. It is logger_log() with the level
+ * LOGGER_WARNING.
+ *
+ * @param const char *source
+ *   Which part of the program speaks.
+ * @param const char *text
+ *   The text. It is no format.
+ */
+void logger_warning(const char *source, const char *text);
+
+/**
+ * Say what the program does. It is logger_log() with the level LOGGER_INFO.
+ *
+ * @param const char *source
+ *   Which part of the program speaks.
+ * @param const char *text
+ *   The text. It is no format.
+ */
+void logger_info(const char *source, const char *text);
+
+/**
+ * Give details for whoever looks for a mistake. It is logger_log() with the level LOGGER_DEBUG.
+ *
+ * @param const char *source
+ *   Which part of the program speaks.
+ * @param const char *text
+ *   The text. It is no format.
+ */
+void logger_debug(const char *source, const char *text);
+
+/**
+ * Tell whether anybody listens. A program asks before it builds a text that takes long, and
+ * that nobody may want. logger_log_text() asks by itself.
  *
  * Inside the function of a destination the answer is the same, although a message from
  * there goes nowhere.
