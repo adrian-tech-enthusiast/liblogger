@@ -16,8 +16,8 @@
 /**
  * @file logger_destinations.h
  * @brief What the other files ask the list of destinations: logger.c whether a level is one of
- *   the eight, logger_delivery.c who takes it, and logger_recorder.c whether its own
- *   destination is there.
+ *   the eight, logger_delivery.c who takes it, logger_stream.c whether the list can change now,
+ *   and logger_recorder.c whether its own destination is there.
  */
 
 #ifndef LOGGER_DESTINATIONS_H
@@ -50,6 +50,15 @@ bool logger_internal_is_level(enum logger_level level);
  *   The destination, or NULL when there is no other one.
  */
 const struct logger_destination* logger_internal_next_destination(enum logger_level level, size_t *place);
+
+/**
+ * Tell whether this thread hands a message to the destinations.
+ *
+ * @return bool
+ *   true from logger_internal_enter_delivery() to logger_internal_leave_delivery(); otherwise
+ *   false.
+ */
+bool logger_internal_is_delivering(void);
 
 /**
  * Mark that this thread hands a message to the destinations. Until

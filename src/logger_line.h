@@ -62,9 +62,21 @@ struct logger_line {
  *   The message.
  * @param enum logger_form form
  *   What the line looks like.
- * @param logger_time_function write_time
- *   Writes the time for the long form, or NULL for a line without one.
+ * @param bool has_time
+ *   true for a line that has the time in the long form, when there is one; false for a line that
+ *   never has it.
  */
-void logger_internal_build_line(struct logger_line *line_out, const struct logger_message *message, enum logger_form form, logger_time_function write_time);
+void logger_internal_build_line(struct logger_line *line_out, const struct logger_message *message, enum logger_form form, bool has_time);
+
+/**
+ * Tell whether a form is one of the two.
+ *
+ * @param enum logger_form form
+ *   The form.
+ *
+ * @return bool
+ *   true when it is; otherwise false.
+ */
+bool logger_internal_is_form(enum logger_form form);
 
 #endif // LOGGER_LINE_H

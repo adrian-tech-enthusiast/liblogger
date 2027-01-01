@@ -251,7 +251,7 @@ static int find_thread(const char *line, const int *next_lines) {
   for (int i = 0; i < THREAD_COUNT; i++) {
     // At most 53 bytes, with two numbers of 11 characters.
     char expected[80];
-    (void)snprintf(expected, sizeof(expected), "INFO tests: line %d of thread %d.\n", next_lines[i], i);
+    (void)snprintf(expected, sizeof(expected), "Info: line %d of thread %d.\n", next_lines[i], i);
     int difference = strcmp(line, expected);
     if (difference == 0) {
       return i;
@@ -287,7 +287,7 @@ static int count_right_lines(FILE *stream) {
 /**
  * Let eight threads write their lines to one stream.
  *
- * @param struct logger_stream *target
+ * @param FILE *stream
  *   The stream.
  * @param const char *name
  *   Where it leads.
@@ -295,12 +295,11 @@ static int count_right_lines(FILE *stream) {
  * @return int
  *   The number of tests that failed.
  */
-static int check_lines_of_all_threads(struct logger_stream *target, const char *name) {
-  struct logger_destination destination = logger_stream_destination(target, LOGGER_INFO);
-  int failure_count = check_add(&destination, LOGGER_OK, name);
+static int check_lines_of_all_threads(FILE *stream, const char *name) {
+  int failure_count = check_add_stream(stream, LOGGER_INFO, LOGGER_OK, name);
   size_t failed_count = run_on_all_threads(log_lines);
   failure_count += unit_test_report(name, failed_count == 0, "all of them write at once");
-  return failure_count + check_remove(&destination, LOGGER_OK, name);
+  return failure_count + check_remove_stream(stream, LOGGER_OK, name);
 }
 
 /**
@@ -310,14 +309,14 @@ static int check_lines_of_all_threads(struct logger_stream *target, const char *
  *   The number of tests that failed.
  */
 static int test_one_file(void) {
-  struct logger_stream target = {tmpfile(), LOGGER_LONG, NULL};
-  if (target.stream == NULL) {
+  FILE *file = tmpfile();
+  if (file == NULL) {
     return unit_test_report("eight threads", 0, "a file for their lines");
   }
-  int failure_count = check_lines_of_all_threads(&target, "eight threads and one file");
-  int seek_status = fseek(target.stream, 0, SEEK_SET);
-  int right_count = count_right_lines(target.stream);
-  int close_status = fclose(target.stream);
+  int failure_count = check_lines_of_all_threads(file, "eight threads and one file");
+  int seek_status = fseek(file, 0, SEEK_SET);
+  int right_count = count_right_lines(file);
+  int close_status = fclose(file);
   return failure_count + unit_test_report("eight threads", seek_status == 0 && close_status == 0 && right_count == THREAD_COUNT * LINE_COUNT, "each of 8000 lines is whole, and in its order");
 }
 
@@ -328,17 +327,17 @@ static int test_one_file(void) {
  *   The number of tests that failed.
  */
 static int test_full_disk_on_threads(void) {
-  struct logger_stream target = {unit_test_open_full_disk(), LOGGER_LONG, NULL};
-  if (target.stream == NULL) {
+  FILE *full = unit_test_open_full_disk();
+  if (full == NULL) {
     return unit_test_report("eight threads", 0, "/dev/full is there");
   }
-  int buffer_status = setvbuf(target.stream, NULL, _IONBF, 0);
+  int buffer_status = setvbuf(full, NULL, _IONBF, 0);
   size_t lost_before = logger_lost_count();
-  int failure_count = check_lines_of_all_threads(&target, "eight threads and a full disk");
+  int failure_count = check_lines_of_all_threads(full, "eight threads and a full disk");
   size_t lost_count = logger_lost_count() - lost_before;
 
   // Without a buffer nothing is left to write.
-  int close_status = fclose(target.stream);
+  int close_status = fclose(full);
   failure_count += unit_test_report("eight threads", buffer_status == 0 && close_status == 0, "the stream has no buffer, and is closed");
   return failure_count + unit_test_report("eight threads", lost_count == THREAD_COUNT * LINE_COUNT, "each of 8000 lines that a full disk loses is counted");
 }

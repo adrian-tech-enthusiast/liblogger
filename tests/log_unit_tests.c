@@ -336,7 +336,7 @@ static int test_texts(const struct receiver *receiver) {
   logger_log_text(LOGGER_NOTICE, "tests", "no value");
   failure_count += check_last_message(receiver, "no value", false, "a text without a value");
   logger_log_text(LOGGER_NOTICE, "tests", "%s", "");
-  failure_count += check_last_message(receiver, "", false, "an empty text");
+  failure_count += check_last_message(receiver, "", false, "a value that is an empty text");
   failure_count += check_length(receiver, LOGGER_LINE_SIZE - 1, LOGGER_LINE_SIZE - 1, "a text that fits exactly");
   failure_count += check_length(receiver, LOGGER_LINE_SIZE, LOGGER_LINE_SIZE - 1, "a text that is one letter too long");
   return failure_count + check_length(receiver, 5000, LOGGER_LINE_SIZE - 1, "a text that is far too long");

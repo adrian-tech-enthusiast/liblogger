@@ -11,6 +11,10 @@ places:
 |---|---|
 | a function for messages that gives an `int`: 0, or any other number for a lost message | it gives a `bool`: true, or false for a lost message |
 | `length = snprintf(text, sizeof(text), "only %d runs.", count)` and then `logger_log_formatted(level, source, text, length)` | `logger_log_text(level, source, "only %d runs.", count)`, with `#include <logger_rule_exceptions.h>` |
+| a `struct logger_stream`, `destination = logger_stream_destination(&stream, level)`, and `logger_add_destination(&destination)` | `logger_add_stream(file, level, form)`. The two variables go away |
+| `logger_remove_destination(&destination)` for a stream | `logger_remove_stream(file)` |
+| `write_time` of a `struct logger_stream` | `logger_set_time(write_time)`, once for all streams |
+| `target.write_message(message, target.context)` with the destination of a stream, in a function of your own | `length = logger_write_line(message, form, line, sizeof(line))` with `char line[LOGGER_LINE_SIZE + 1]`, and then `fwrite(line, 1, length, file)` |
 | a function for the time that gives an `int`: 0, or any other number when there is no time | it gives a `bool`: true, or false when there is no time |
 
 An old compiler only warns of them. Look at each warning of such a function: 0 was good, and false is
@@ -24,6 +28,9 @@ The compiler finds nothing here:
 - **Adding and removing** give an `enum logger_status` and no 1 for every refusal. 0 is still the good
   answer, and has the name `LOGGER_OK`. So `if (status != 0)` goes on working, and `status == 1` fits
   only some refusals.
+- **One time for all streams.** In version 2, one file could have the time and another one not. A
+  line in the short form still has none.
+- **A stream can be there once.** Version 2 took the same file twice, with two destinations.
 - **`logger_is_on()` and `is_cut_off` are a `bool`.** They were an `int` with 1 or 0. Compile the
   program and its libraries again: one that was compiled with the old headers reads them wrongly.
 

@@ -73,6 +73,11 @@ const struct logger_destination* logger_internal_next_destination(enum logger_le
 }
 
 /** {@inheritdoc} */
+bool logger_internal_is_delivering(void) {
+  return is_delivering;
+}
+
+/** {@inheritdoc} */
 bool logger_internal_enter_delivery(void) {
   if (is_delivering) {
     return false;
