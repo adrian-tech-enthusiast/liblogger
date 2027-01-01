@@ -22,6 +22,8 @@
 #ifndef LOGGER_LINE_H
 #define LOGGER_LINE_H
 
+#include <stdbool.h>
+#include <stddef.h>
 #include "../include/logger.h"
 
 /**
@@ -44,17 +46,17 @@ struct logger_line {
   size_t length;
 
   /**
-   * 1 when a part of the message is missing; otherwise 0.
+   * true when a part of the message is missing; otherwise false.
    *
-   * @var int is_cut_off.
+   * @var bool is_cut_off.
    */
-  int is_cut_off;
+  bool is_cut_off;
 };
 
 /**
  * Write a message into a line, with its line feed.
  *
- * @param struct logger_line *line
+ * @param struct logger_line *line_out
  *   Receives the line. What was in it is gone.
  * @param const struct logger_message *message
  *   The message.
@@ -63,6 +65,6 @@ struct logger_line {
  * @param logger_time_function write_time
  *   Writes the time for the long form, or NULL for a line without one.
  */
-void logger_internal_build_line(struct logger_line *line, const struct logger_message *message, enum logger_form form, logger_time_function write_time);
+void logger_internal_build_line(struct logger_line *line_out, const struct logger_message *message, enum logger_form form, logger_time_function write_time);
 
 #endif // LOGGER_LINE_H

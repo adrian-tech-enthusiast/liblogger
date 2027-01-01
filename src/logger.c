@@ -19,6 +19,7 @@
  *   logger_delivery.c when somebody listens.
  */
 
+#include <stdbool.h>
 #include <string.h>
 #include "../include/logger.h"
 #include "logger_delivery.h"
@@ -35,14 +36,14 @@
  * @param const char *text
  *   The text. Nobody reads it here.
  *
- * @return int
- *   1 when its message has to go to somebody. 0 when nobody takes the level, or when the call
- *   has an unknown level, no source or no text.
+ * @return bool
+ *   true when its message has to go to somebody. false when nobody takes the level, or when the
+ *   call has an unknown level, no source or no text.
  */
-static int accept_call(enum logger_level level, const char *source, const char *text) {
+static bool accept_call(enum logger_level level, const char *source, const char *text) {
   if (!logger_internal_is_level(level) || source == NULL || text == NULL) {
     logger_internal_count_lost_message();
-    return 0;
+    return false;
   }
   return logger_is_on(level);
 }
@@ -52,7 +53,7 @@ void logger_log(enum logger_level level, const char *source, const char *text) {
   if (!accept_call(level, source, text)) {
     return;
   }
-  struct logger_message message = {.level = level, .source = source, .text = text, .is_cut_off = 0};
+  struct logger_message message = {.level = level, .source = source, .text = text, .is_cut_off = false};
   logger_internal_deliver_message(&message);
 }
 
@@ -84,7 +85,7 @@ void logger_log_formatted(enum logger_level level, const char *source, const cha
   if (!accept_call(level, source, text)) {
     return;
   }
-  struct logger_message message = {.level = level, .source = source, .text = text, .is_cut_off = 0};
+  struct logger_message message = {.level = level, .source = source, .text = text, .is_cut_off = false};
   compare_length(&message, length);
   logger_internal_deliver_message(&message);
 }

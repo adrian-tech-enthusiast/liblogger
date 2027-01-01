@@ -19,9 +19,11 @@
  *   The test starts it, and logger_delivery.c calls its function.
  */
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include "../include/logger_recorder.h"
+#include "../include/logger_status_codes.h"
 #include "logger_destinations.h"
 #include "logger_line.h"
 
@@ -51,10 +53,10 @@ static void forget_messages(struct logger_recorder *recorder) {
  * @param const struct logger_line *line
  *   The line.
  *
- * @return int
- *   1 when it does; otherwise 0.
+ * @return bool
+ *   true when it does; otherwise false.
  */
-static int has_room(const struct logger_recorder *recorder, const struct logger_line *line) {
+static bool has_room(const struct logger_recorder *recorder, const struct logger_line *line) {
   size_t room = sizeof(recorder->text) - LAST_LINE_SIZE - recorder->length;
   return recorder->missing_count == 0 && line->length <= room;
 }
@@ -67,20 +69,20 @@ static int has_room(const struct logger_recorder *recorder, const struct logger_
  * @param void *context
  *   The recorder.
  *
- * @return int
- *   0 when it is kept; 1 when it finds no room.
+ * @return bool
+ *   true when it is kept; false when it finds no room.
  */
-static int keep_message(const struct logger_message *message, void *context) {
+static bool keep_message(const struct logger_message *message, void *context) {
   struct logger_recorder *recorder = context;
   struct logger_line line;
   logger_internal_build_line(&line, message, LOGGER_LONG, NULL);
   if (!has_room(recorder, &line)) {
     recorder->missing_count++;
-    return 1;
+    return false;
   }
   memcpy(&recorder->text[recorder->length], line.text, line.length);
   recorder->length += line.length;
-  return 0;
+  return true;
 }
 
 /**
@@ -99,11 +101,15 @@ static void end_text(struct logger_recorder *recorder) {
 }
 
 /** {@inheritdoc} */
-int logger_recorder_start(struct logger_recorder *recorder) {
+enum logger_status logger_recorder_start(struct logger_recorder *recorder) {
+  if (recorder == NULL) {
+    return LOGGER_BAD_ARGUMENT;
+  }
+
   // The lines of one that is running stay. A new one has no value yet that could be
   // asked, so only the list of destinations knows it.
-  if (recorder == NULL || logger_internal_has_destination(&recorder->destination)) {
-    return 1;
+  if (logger_internal_has_destination(&recorder->destination)) {
+    return LOGGER_ADDED_ALREADY;
   }
   forget_messages(recorder);
   recorder->destination.write_message = keep_message;
@@ -123,9 +129,9 @@ const char* logger_recorder_take(struct logger_recorder *recorder) {
 }
 
 /** {@inheritdoc} */
-int logger_recorder_stop(struct logger_recorder *recorder) {
+enum logger_status logger_recorder_stop(struct logger_recorder *recorder) {
   if (recorder == NULL) {
-    return 1;
+    return LOGGER_BAD_ARGUMENT;
   }
   return logger_remove_destination(&recorder->destination);
 }

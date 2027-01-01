@@ -22,6 +22,7 @@
 #ifndef RECEIVER_H
 #define RECEIVER_H
 
+#include <stdbool.h>
 #include "../include/logger.h"
 
 /**
@@ -51,11 +52,11 @@ struct receiver {
   char text[100];
 
   /**
-   * What the destination answers: 0, or 1 for a message that is lost.
+   * What the destination answers: true, or false for a message that is lost.
    *
-   * @var int answer.
+   * @var bool answer.
    */
-  int answer;
+  bool answer;
 };
 
 /**

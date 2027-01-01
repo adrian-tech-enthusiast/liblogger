@@ -24,6 +24,7 @@
 #include "line_unit_tests.h"
 #include "log_unit_tests.h"
 #include "recorder_unit_tests.h"
+#include "status_unit_tests.h"
 #include "stream_unit_tests.h"
 #include "thread_unit_tests.h"
 
@@ -41,6 +42,7 @@ int main(void) {
     {"a stream", run_stream_unit_tests},
     {"the recorder", run_recorder_unit_tests},
     {"several threads", run_thread_unit_tests},
+    {"the statuses", run_status_unit_tests},
   };
 
   // The library allocates nothing, so there are no blocks to count.

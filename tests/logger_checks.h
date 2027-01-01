@@ -24,36 +24,37 @@
 
 #include <stddef.h>
 #include "../include/logger.h"
+#include "../include/logger_status_codes.h"
 
 /**
  * Check what logger_add_destination() gives.
  *
  * @param const struct logger_destination *destination
  *   The destination, or NULL.
- * @param int expected_status
- *   0 or 1.
+ * @param enum logger_status expected_status
+ *   What it has to be.
  * @param const char *name
  *   What is checked.
  *
  * @return int
  *   0 when it is the expected status; otherwise 1.
  */
-int check_add(const struct logger_destination *destination, int expected_status, const char *name);
+int check_add(const struct logger_destination *destination, enum logger_status expected_status, const char *name);
 
 /**
  * Check what logger_remove_destination() gives.
  *
  * @param const struct logger_destination *destination
  *   The destination, or NULL.
- * @param int expected_status
- *   0 or 1.
+ * @param enum logger_status expected_status
+ *   What it has to be.
  * @param const char *name
  *   What is checked.
  *
  * @return int
  *   0 when it is the expected status; otherwise 1.
  */
-int check_remove(const struct logger_destination *destination, int expected_status, const char *name);
+int check_remove(const struct logger_destination *destination, enum logger_status expected_status, const char *name);
 
 /**
  * Log one message, and count how often it gets lost.

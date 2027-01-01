@@ -20,12 +20,12 @@
  * A message goes to every destination that takes its level. Until the program names a
  * destination, there is none. So a library can log, and still prints nothing by itself.
  *
- * - **Threads:** any thread may log. The program adds and removes a destination while
+ * - Threads: any thread may log. The program adds and removes a destination while
  *   no other thread logs, calls logger_is_on(), adds or removes: the list of the
  *   destinations has no lock.
- * - **A log call never fails for its caller,** and errno stays as it was. What
+ * - A log call never fails for its caller, and errno stays as it was. What
  *   gets lost is counted, see logger_lost_count().
- * - **Not in a signal handler:** a destination may write to a stream, and that
+ * - Not in a signal handler: a destination may write to a stream, and that
  *   isn't allowed there.
  *
  * @see https://www.rfc-editor.org/rfc/rfc5424
@@ -38,8 +38,10 @@
 #ifndef LOGGER_H
 #define LOGGER_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
+#include "logger_status_codes.h"
 
 /**
  * How many destinations a program can have at once.
@@ -132,12 +134,12 @@ struct logger_message {
   const char *text;
 
   /**
-   * 1 when the text was too long for the caller's own block, so that its end is
-   * missing; otherwise 0.
+   * true when the text was too long for the caller's own block, so that its end is
+   * missing; otherwise false.
    *
-   * @var int is_cut_off.
+   * @var bool is_cut_off.
    */
-  int is_cut_off;
+  bool is_cut_off;
 };
 
 /**
@@ -159,10 +161,10 @@ struct logger_message {
  * @param void *context
  *   The context of the destination.
  *
- * @return int
- *   0, or any other number when the message is lost.
+ * @return bool
+ *   true when the message is where it belongs; false when it is lost.
  */
-typedef int (*logger_write_function)(const struct logger_message *message, void *context);
+typedef bool (*logger_write_function)(const struct logger_message *message, void *context);
 
 /**
  * Where messages go. The program owns it: the logger keeps its address, so it has to
@@ -205,16 +207,16 @@ struct logger_destination {
  * The library reads no clock. Several threads can call the function at once, so
  * it can't use gmtime(), which has one hidden block for all of them.
  *
- * @param char *text
+ * @param char *text_out
  *   Gets the text. All its bytes are 0 before. A time that fills them all loses its last
  *   byte, and the line doesn't say so.
  * @param size_t size
  *   The room, LOGGER_TIME_SIZE.
  *
- * @return int
- *   0, or any other number when there is no time. Then the line has none.
+ * @return bool
+ *   true when the text is there. false when there is no time: then the line has none.
  */
-typedef int (*logger_time_function)(char *text, size_t size);
+typedef bool (*logger_time_function)(char *text_out, size_t size);
 
 /**
  * What a line looks like.
@@ -321,10 +323,10 @@ void logger_log_formatted(enum logger_level level, const char *source, const cha
  * @param enum logger_level level
  *   The level.
  *
- * @return int
- *   1 when a destination takes this level; otherwise 0.
+ * @return bool
+ *   true when a destination takes this level; otherwise false.
  */
-int logger_is_on(enum logger_level level);
+bool logger_is_on(enum logger_level level);
 
 /**
  * Add a destination. The messages reach them in the order in which they were
@@ -335,12 +337,13 @@ int logger_is_on(enum logger_level level);
  *   logger_remove_destination(), and so does the struct logger_stream in it. A local
  *   variable of a function that returns before is gone too early.
  *
- * @return int
- *   0 when it is added. 1 when it is NULL, has no function or an unknown level,
- *   when it is there already, when there are LOGGER_DESTINATION_LIMIT, or when the
- *   call comes from inside the function of a destination.
+ * @return enum logger_status
+ *   LOGGER_OK when it is added. LOGGER_INSIDE_A_MESSAGE when the call comes from the function of
+ *   a destination. LOGGER_BAD_ARGUMENT when it is NULL, or has no function or an unknown level.
+ *   LOGGER_ADDED_ALREADY when it is there, and LOGGER_NO_ROOM when there are
+ *   LOGGER_DESTINATION_LIMIT others. The first one that fits is the answer.
  */
-int logger_add_destination(const struct logger_destination *destination);
+enum logger_status logger_add_destination(const struct logger_destination *destination);
 
 /**
  * Remove a destination.
@@ -348,11 +351,12 @@ int logger_add_destination(const struct logger_destination *destination);
  * @param const struct logger_destination *destination
  *   The one that was added, by its address.
  *
- * @return int
- *   0 when it is removed. 1 when it wasn't there, or when the call comes from inside the
- *   function of a destination: the next one would miss the message.
+ * @return enum logger_status
+ *   LOGGER_OK when it is removed. LOGGER_INSIDE_A_MESSAGE when the call comes from the function of
+ *   a destination: the next one would miss the message. LOGGER_BAD_ARGUMENT when it is NULL, and
+ *   LOGGER_NOT_ADDED when it isn't there.
  */
-int logger_remove_destination(const struct logger_destination *destination);
+enum logger_status logger_remove_destination(const struct logger_destination *destination);
 
 /**
  * Give the number of messages that got lost since the program started.
@@ -369,18 +373,18 @@ size_t logger_lost_count(void);
 /**
  * Give the destination that writes each message to a stream, as one line.
  *
- * - **One line is one write,** so the lines of two threads never mix. Then the
+ * - One line is one write, so the lines of two threads never mix. Then the
  *   stream is flushed: a program that crashes has its last lines in the file.
- * - **Each control character becomes a space,** so that a message stays one line, and
+ * - Each control character becomes a space, so that a message stays one line, and
  *   can't give a command to a terminal that reads UTF-8. Those from U+0080 to U+009F
  *   have two bytes there, and become two spaces.
- * - **A text that was cut off,** by the caller or by LOGGER_LINE_SIZE, ends with
+ * - A text that was cut off, by the caller or by LOGGER_LINE_SIZE, ends with
  *   " [cut off]". The cut never stands in the middle of a letter of UTF-8.
- * - **A disk that fills up can leave half a line.** The next message that goes
+ * - A disk that fills up can leave half a line. The next message that goes
  *   through stands right behind it.
- * - **A pipe whose reader is gone ends the program,** with the signal SIGPIPE of POSIX.
+ * - A pipe whose reader is gone ends the program, with the signal SIGPIPE of POSIX.
  *   When the program ignores this signal, the message counts as lost.
- * - **Without a buffer, each lost message counts.** stderr has none, and
+ * - Without a buffer, each lost message counts. stderr has none, and
  *   setvbuf(stream, NULL, _IONBF, 0) takes it from a file. That costs no time,
  *   because each line is flushed anyway. With a buffer, the flush of one thread
  *   takes the lines of others along: when several threads write to a full disk,
@@ -393,7 +397,7 @@ size_t logger_lost_count(void);
  *
  * @return struct logger_destination
  *   The destination. When the stream is NULL, has no FILE or an unknown form, it has
- *   no function, and logger_add_destination() refuses it.
+ *   no function, and logger_add_destination() answers LOGGER_BAD_ARGUMENT.
  */
 struct logger_destination logger_stream_destination(struct logger_stream *stream, enum logger_level lowest_level);
 

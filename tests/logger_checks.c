@@ -23,14 +23,14 @@
 #include "logger_checks.h"
 
 /** {@inheritdoc} */
-int check_add(const struct logger_destination *destination, int expected_status, const char *name) {
-  int status = logger_add_destination(destination);
+int check_add(const struct logger_destination *destination, enum logger_status expected_status, const char *name) {
+  enum logger_status status = logger_add_destination(destination);
   return unit_test_report("logger_add_destination()", status == expected_status, name);
 }
 
 /** {@inheritdoc} */
-int check_remove(const struct logger_destination *destination, int expected_status, const char *name) {
-  int status = logger_remove_destination(destination);
+int check_remove(const struct logger_destination *destination, enum logger_status expected_status, const char *name) {
+  enum logger_status status = logger_remove_destination(destination);
   return unit_test_report("logger_remove_destination()", status == expected_status, name);
 }
 

@@ -18,12 +18,14 @@
  * @brief The tests of the recorder that keeps messages for a test.
  */
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <test.h>
 #include "../include/logger.h"
 #include "../include/logger_recorder.h"
+#include "../include/logger_status_codes.h"
 #include "recorder_unit_tests.h"
 
 /**
@@ -82,12 +84,12 @@ static int test_messages(struct logger_recorder *recorder) {
  */
 static int test_second_calls(struct logger_recorder *recorder) {
   logger_log(LOGGER_INFO, "tests", "a text");
-  int start_status = logger_recorder_start(recorder);
-  int failure_count = unit_test_report("logger_recorder_start()", start_status == 1, "one that runs is refused");
+  enum logger_status start_status = logger_recorder_start(recorder);
+  int failure_count = unit_test_report("logger_recorder_start()", start_status == LOGGER_ADDED_ALREADY, "one that runs is refused");
   failure_count += check_taken(recorder, "INFO tests: a text\n", "its lines stay");
-  int first_status = logger_recorder_stop(recorder);
-  int second_status = logger_recorder_stop(recorder);
-  failure_count += unit_test_report("logger_recorder_stop()", first_status == 0 && second_status == 1, "it stops once");
+  enum logger_status first_status = logger_recorder_stop(recorder);
+  enum logger_status second_status = logger_recorder_stop(recorder);
+  failure_count += unit_test_report("logger_recorder_stop()", first_status == LOGGER_OK && second_status == LOGGER_NOT_ADDED, "it stops once");
   return failure_count;
 }
 
@@ -105,8 +107,8 @@ static int test_stopped(struct logger_recorder *recorder) {
   const char *messages = logger_recorder_take(recorder);
   int failure_count = unit_test_text("a recorder that was stopped says so", messages, NOT_RUNNING);
   logger_log(LOGGER_INFO, "tests", "a text for nobody");
-  int start_status = logger_recorder_start(recorder);
-  failure_count += unit_test_report("logger_recorder_start()", start_status == 0, "one that was stopped starts again");
+  enum logger_status start_status = logger_recorder_start(recorder);
+  failure_count += unit_test_report("logger_recorder_start()", start_status == LOGGER_OK, "one that was stopped starts again");
   return failure_count + check_taken(recorder, "", "nothing came in between");
 }
 
@@ -118,20 +120,21 @@ static int test_stopped(struct logger_recorder *recorder) {
  */
 static int test_refused_start(void) {
   struct logger_recorder recorders[LOGGER_DESTINATION_LIMIT];
-  int start_status = 0;
+  int refused_count = 0;
   for (int i = 0; i < LOGGER_DESTINATION_LIMIT; i++) {
-    start_status += logger_recorder_start(&recorders[i]);
+    enum logger_status status = logger_recorder_start(&recorders[i]);
+    refused_count += (status == LOGGER_OK) ? 0 : 1;
   }
   struct logger_recorder late;
-  int late_status = logger_recorder_start(&late);
+  enum logger_status late_status = logger_recorder_start(&late);
   const char *messages = logger_recorder_take(&late);
-  int failure_count = unit_test_report("logger_recorder_start()", start_status == 0 && late_status == 1, "eight recorders start, and a ninth is refused");
+  int failure_count = unit_test_report("logger_recorder_start()", refused_count == 0 && late_status == LOGGER_NO_ROOM, "eight recorders start, and a ninth is refused");
   failure_count += unit_test_text("a recorder that was refused says so", messages, NOT_RUNNING);
-  int stop_status = 0;
   for (int i = 0; i < LOGGER_DESTINATION_LIMIT; i++) {
-    stop_status += logger_recorder_stop(&recorders[i]);
+    enum logger_status status = logger_recorder_stop(&recorders[i]);
+    refused_count += (status == LOGGER_OK) ? 0 : 1;
   }
-  return failure_count + unit_test_report("logger_recorder_stop()", stop_status == 0, "each of the eight stops");
+  return failure_count + unit_test_report("logger_recorder_stop()", refused_count == 0, "each of the eight stops");
 }
 
 /**
@@ -156,16 +159,16 @@ struct recorder_switcher {
   /**
    * What logger_recorder_stop() gave.
    *
-   * @var int stop_status.
+   * @var enum logger_status stop_status.
    */
-  int stop_status;
+  enum logger_status stop_status;
 
   /**
    * What logger_recorder_start() gave.
    *
-   * @var int start_status.
+   * @var enum logger_status start_status.
    */
-  int start_status;
+  enum logger_status start_status;
 };
 
 /**
@@ -176,15 +179,15 @@ struct recorder_switcher {
  * @param void *context
  *   The struct recorder_switcher.
  *
- * @return int
- *   0.
+ * @return bool
+ *   true.
  */
-static int switch_recorders(const struct logger_message *message, void *context) {
+static bool switch_recorders(const struct logger_message *message, void *context) {
   struct recorder_switcher *switcher = context;
   (void)message;
   switcher->stop_status = logger_recorder_stop(&switcher->running);
   switcher->start_status = logger_recorder_start(&switcher->late);
-  return 0;
+  return true;
 }
 
 /**
@@ -195,21 +198,21 @@ static int switch_recorders(const struct logger_message *message, void *context)
  *   The number of tests that failed.
  */
 static int test_calls_from_inside(void) {
-  struct recorder_switcher switcher = {.stop_status = 0, .start_status = 0};
+  struct recorder_switcher switcher = {.stop_status = LOGGER_OK, .start_status = LOGGER_OK};
   const struct logger_destination destination = {.write_message = switch_recorders, .context = &switcher, .lowest_level = LOGGER_DEBUG};
-  int start_status = logger_recorder_start(&switcher.running);
-  int add_status = logger_add_destination(&destination);
-  int failure_count = unit_test_report("inside of a destination", start_status == 0 && add_status == 0, "a recorder and a destination behind it are there");
+  enum logger_status start_status = logger_recorder_start(&switcher.running);
+  enum logger_status add_status = logger_add_destination(&destination);
+  int failure_count = unit_test_report("inside of a destination", start_status == LOGGER_OK && add_status == LOGGER_OK, "a recorder and a destination behind it are there");
   logger_log(LOGGER_INFO, "tests", "first");
-  failure_count += unit_test_report("inside of a destination", switcher.stop_status == 1, "a recorder can't stop");
-  failure_count += unit_test_report("inside of a destination", switcher.start_status == 1, "a recorder can't start");
-  int remove_status = logger_remove_destination(&destination);
+  failure_count += unit_test_report("inside of a destination", switcher.stop_status == LOGGER_INSIDE_A_MESSAGE, "a recorder can't stop");
+  failure_count += unit_test_report("inside of a destination", switcher.start_status == LOGGER_INSIDE_A_MESSAGE, "a recorder can't start");
+  enum logger_status remove_status = logger_remove_destination(&destination);
   logger_log(LOGGER_INFO, "tests", "second");
   failure_count += check_taken(&switcher.running, "INFO tests: first\nINFO tests: second\n", "the recorder that couldn't stop goes on");
   const char *messages = logger_recorder_take(&switcher.late);
   failure_count += unit_test_text("the recorder that couldn't start says so", messages, NOT_RUNNING);
-  int stop_status = logger_recorder_stop(&switcher.running);
-  return failure_count + unit_test_report("inside of a destination", remove_status == 0 && stop_status == 0, "the program can remove both after the message");
+  enum logger_status stop_status = logger_recorder_stop(&switcher.running);
+  return failure_count + unit_test_report("inside of a destination", remove_status == LOGGER_OK && stop_status == LOGGER_OK, "the program can remove both after the message");
 }
 
 /**
@@ -242,10 +245,10 @@ static int test_cut_lines(struct logger_recorder *recorder) {
  *   The number of tests that failed.
  */
 static int test_no_recorder(void) {
-  int start_status = logger_recorder_start(NULL);
+  enum logger_status start_status = logger_recorder_start(NULL);
   const char *messages = logger_recorder_take(NULL);
-  int stop_status = logger_recorder_stop(NULL);
-  int failure_count = unit_test_report("no recorder", start_status == 1 && stop_status == 1, "it can't start or stop");
+  enum logger_status stop_status = logger_recorder_stop(NULL);
+  int failure_count = unit_test_report("no recorder", start_status == LOGGER_BAD_ARGUMENT && stop_status == LOGGER_BAD_ARGUMENT, "it can't start or stop");
   return failure_count + unit_test_text("no recorder isn't running", messages, NOT_RUNNING);
 }
 
@@ -318,15 +321,15 @@ int run_recorder_unit_tests(void) {
 
   // It needs no value before.
   memset(&recorder, 99, sizeof(recorder));
-  int start_status = logger_recorder_start(&recorder);
-  int failure_count = unit_test_report("logger_recorder_start()", start_status == 0, "a new one starts");
+  enum logger_status start_status = logger_recorder_start(&recorder);
+  int failure_count = unit_test_report("logger_recorder_start()", start_status == LOGGER_OK, "a new one starts");
   failure_count += test_messages(&recorder);
   failure_count += test_second_calls(&recorder);
   failure_count += test_stopped(&recorder);
   failure_count += test_cut_lines(&recorder);
   failure_count += test_full(&recorder);
-  int stop_status = logger_recorder_stop(&recorder);
-  failure_count += unit_test_report("logger_recorder_stop()", stop_status == 0, "it stops at the end");
+  enum logger_status stop_status = logger_recorder_stop(&recorder);
+  failure_count += unit_test_report("logger_recorder_stop()", stop_status == LOGGER_OK, "it stops at the end");
   failure_count += test_refused_start();
   failure_count += test_calls_from_inside();
   failure_count += test_no_recorder();
