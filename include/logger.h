@@ -55,6 +55,12 @@
 #define LOGGER_LINE_SIZE 1024
 
 /**
+ * The most bytes of a path that logger_log_file() shows. Of a longer one it shows the end, which
+ * has the name of the file.
+ */
+#define LOGGER_PATH_LENGTH 450
+
+/**
  * The room for the text of a time, with the zero at its end.
  */
 #define LOGGER_TIME_SIZE 64
@@ -296,6 +302,36 @@ void logger_info(const char *source, const char *text);
  *   The text. It is no format.
  */
 void logger_debug(const char *source, const char *text);
+
+/**
+ * Send a message about a file: what happened, which file it is, and why.
+ *
+ *   logger_log_file(LOGGER_ERROR, "settings", "cannot open", path, strerror(errno));
+ *   // cannot open '/etc/settings.csv': No such file or directory.
+ *
+ * - There is one full stop at the end, also when the reason has one already.
+ * - A path of more than LOGGER_PATH_LENGTH bytes is shown from a later letter on, up to its end.
+ * - None of the three texts is a format, so a "%" in a path is a letter like any other.
+ * - When nobody takes the level, nothing is put together.
+ *
+ * It sends nothing in the same cases as logger_log(), and also without a path. errno stays as it
+ * was.
+ *
+ * @param enum logger_level level
+ *   How important the message is.
+ * @param const char *source
+ *   Which part of the program speaks.
+ * @param const char *text
+ *   What happened, without the path and without a colon, such as "cannot open". With a text that
+ *   is so long that the path and the reason don't fit, the end of the message is cut, and it says
+ *   so.
+ * @param const char *path
+ *   The path of the file.
+ * @param const char *reason
+ *   Why, such as what strerror() says, or the sentence of a status. With NULL or an empty text, the
+ *   message ends behind the path: text 'path'.
+ */
+void logger_log_file(enum logger_level level, const char *source, const char *text, const char *path, const char *reason);
 
 /**
  * Tell whether anybody listens. A program asks before it builds a text that takes long, and

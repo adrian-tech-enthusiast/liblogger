@@ -23,6 +23,8 @@
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <string.h>
+#include <utf8.h>
 #include "../include/logger.h"
 #include "../include/logger_rule_exceptions.h"
 #include "logger_delivery.h"
@@ -102,4 +104,22 @@ void logger_log_text(enum logger_level level, const char *source, const char *fo
     message.text = "(this message could not be written)";
   }
   logger_internal_deliver_message(&message);
+}
+
+/** {@inheritdoc} */
+void logger_log_file(enum logger_level level, const char *source, const char *text, const char *path, const char *reason) {
+  const char *needed_text = (path == NULL) ? NULL : text;
+  if (!accept_call(level, source, needed_text)) {
+    return;
+  }
+  const char *shown_path = utf8_find_end(path, LOGGER_PATH_LENGTH);
+  size_t reason_length = (reason == NULL) ? 0 : strlen(reason);
+  if (reason_length == 0) {
+    logger_log_text(level, source, "%s '%s'.", text, shown_path);
+    return;
+  }
+
+  // The sentence of a status has its full stop already, and strerror() gives none.
+  const char *full_stop = (reason[reason_length - 1] == '.') ? "" : ".";
+  logger_log_text(level, source, "%s '%s': %s%s", text, shown_path, reason, full_stop);
 }
