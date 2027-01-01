@@ -10,6 +10,7 @@ places:
 | Version 2 | Version 3 |
 |---|---|
 | a function for messages that gives an `int`: 0, or any other number for a lost message | it gives a `bool`: true, or false for a lost message |
+| `length = snprintf(text, sizeof(text), "only %d runs.", count)` and then `logger_log_formatted(level, source, text, length)` | `logger_log_text(level, source, "only %d runs.", count)`, with `#include <logger_rule_exceptions.h>` |
 | a function for the time that gives an `int`: 0, or any other number when there is no time | it gives a `bool`: true, or false when there is no time |
 
 An old compiler only warns of them. Look at each warning of such a function: 0 was good, and false is
@@ -17,6 +18,9 @@ bad.
 
 The compiler finds nothing here:
 
+- **A text of `logger_log_text()`** has 1,023 bytes at most. Each line is the same as before, because
+  it has no room for more. A destination of your own gets those bytes with `is_cut_off`, where
+  version 2 gave it the whole text of your own array.
 - **Adding and removing** give an `enum logger_status` and no 1 for every refusal. 0 is still the good
   answer, and has the name `LOGGER_OK`. So `if (status != 0)` goes on working, and `status == 1` fits
   only some refusals.

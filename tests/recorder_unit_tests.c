@@ -25,6 +25,7 @@
 #include <test.h>
 #include "../include/logger.h"
 #include "../include/logger_recorder.h"
+#include "../include/logger_rule_exceptions.h"
 #include "../include/logger_status_codes.h"
 #include "recorder_unit_tests.h"
 
@@ -68,8 +69,8 @@ static int test_messages(struct logger_recorder *recorder) {
   failure_count += check_taken(recorder, "ERROR settings: the rate is below 0.\n", "one message is one line");
   logger_log(LOGGER_EMERGENCY, "a", "first");
   logger_log(LOGGER_DEBUG, "b", "second\n");
-  logger_log_formatted(LOGGER_INFO, "c", "thi", 5);
-  failure_count += check_taken(recorder, "EMERGENCY a: first\nDEBUG b: second \nINFO c: thi [cut off]\n", "three messages of all levels, in their order");
+  logger_log_text(LOGGER_INFO, "c", "%s", "third");
+  failure_count += check_taken(recorder, "EMERGENCY a: first\nDEBUG b: second \nINFO c: third\n", "three messages of all levels, in their order");
   return failure_count;
 }
 
@@ -216,7 +217,7 @@ static int test_calls_from_inside(void) {
 }
 
 /**
- * Record a message that is longer than a line, and an empty one that the caller cut off.
+ * Record messages that are longer than a line: a finished text, and one with a value.
  *
  * @param struct logger_recorder *recorder
  *   The recorder, which runs and is empty.
@@ -234,8 +235,8 @@ static int test_cut_lines(struct logger_recorder *recorder) {
   char expected[LOGGER_LINE_SIZE + 1];
   (void)snprintf(expected, sizeof(expected), "INFO tests: %.1001s [cut off]\n", text);
   int failure_count = check_taken(recorder, expected, "a line of a recorder is cut at 1,024 bytes too");
-  logger_log_formatted(LOGGER_INFO, "tests", "", 6);
-  return failure_count + check_taken(recorder, "INFO tests:  [cut off]\n", "of a text that was cut off, nothing is left");
+  logger_log_text(LOGGER_INFO, "tests", "%s", text);
+  return failure_count + check_taken(recorder, expected, "a long text with a value gives the same line");
 }
 
 /**

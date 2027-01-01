@@ -40,7 +40,7 @@ static bool receive_message(const struct logger_message *message, void *context)
   receiver->message_count++;
   receiver->last = *message;
 
-  // Every text of the tests is shorter than 100 bytes.
+  // Every text of the tests is as long as a line at most, and a longer one would show.
   (void)snprintf(receiver->text, sizeof(receiver->text), "%s", message->text);
   errno = ENOSPC;
   return receiver->answer;
