@@ -204,6 +204,20 @@ struct stream_changer {
    * @var enum logger_status add_status.
    */
   enum logger_status add_status;
+
+  /**
+   * What logger_remove_stream() gave for NULL.
+   *
+   * @var enum logger_status empty_remove_status.
+   */
+  enum logger_status empty_remove_status;
+
+  /**
+   * What logger_add_stream() gave for NULL.
+   *
+   * @var enum logger_status empty_add_status.
+   */
+  enum logger_status empty_add_status;
 };
 
 /**
@@ -222,6 +236,8 @@ static bool change_streams(const struct logger_message *message, void *context) 
   (void)message;
   changer->remove_status = logger_remove_stream(stdin);
   changer->add_status = logger_add_stream(stdin, LOGGER_INFO, LOGGER_SHORT);
+  changer->empty_remove_status = logger_remove_stream(NULL);
+  changer->empty_add_status = logger_add_stream(NULL, LOGGER_INFO, LOGGER_SHORT);
   return true;
 }
 
@@ -241,6 +257,8 @@ static int test_calls_from_inside(void) {
   logger_log(LOGGER_NOTICE, "tests", "a text");
   failure_count += unit_test_report("a function that changes the streams", changer.remove_status == LOGGER_INSIDE_A_MESSAGE, "it can't remove one");
   failure_count += unit_test_report("a function that changes the streams", changer.add_status == LOGGER_INSIDE_A_MESSAGE, "it can't add one");
+  failure_count += unit_test_report("a function that changes the streams", changer.empty_remove_status == LOGGER_INSIDE_A_MESSAGE, "removing NULL has the same answer");
+  failure_count += unit_test_report("a function that changes the streams", changer.empty_add_status == LOGGER_INSIDE_A_MESSAGE, "adding NULL has the same answer");
   failure_count += check_remove(&destination, LOGGER_OK, "the function that changes the streams");
   return failure_count + check_remove_stream(stdin, LOGGER_OK, "the program can remove it after the message");
 }

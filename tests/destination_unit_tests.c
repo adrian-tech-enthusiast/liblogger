@@ -334,6 +334,20 @@ struct list_changer {
    * @var enum logger_status add_status.
    */
   enum logger_status add_status;
+
+  /**
+   * What logger_remove_destination() gave for NULL.
+   *
+   * @var enum logger_status empty_remove_status.
+   */
+  enum logger_status empty_remove_status;
+
+  /**
+   * What logger_add_destination() gave for NULL.
+   *
+   * @var enum logger_status empty_add_status.
+   */
+  enum logger_status empty_add_status;
 };
 
 /**
@@ -352,6 +366,8 @@ static bool change_list(const struct logger_message *message, void *context) {
   (void)message;
   changer->remove_status = logger_remove_destination(&changer->self);
   changer->add_status = logger_add_destination(&changer->other);
+  changer->empty_remove_status = logger_remove_destination(NULL);
+  changer->empty_add_status = logger_add_destination(NULL);
   return true;
 }
 
@@ -372,6 +388,8 @@ static int check_unchanged_list(const struct list_changer *changer, const struct
   logger_log(LOGGER_INFO, "tests", "a text");
   int failure_count = unit_test_report("a destination that changes the list", changer->remove_status == LOGGER_INSIDE_A_MESSAGE, "it can't remove itself");
   failure_count += unit_test_report("a destination that changes the list", changer->add_status == LOGGER_INSIDE_A_MESSAGE, "it can't add another one");
+  failure_count += unit_test_report("a destination that changes the list", changer->empty_remove_status == LOGGER_INSIDE_A_MESSAGE, "removing NULL has the same answer");
+  failure_count += unit_test_report("a destination that changes the list", changer->empty_add_status == LOGGER_INSIDE_A_MESSAGE, "adding NULL has the same answer");
   failure_count += unit_test_report("a destination that changes the list", next->message_count == 1, "the one behind it gets the message");
   return failure_count + unit_test_report("a destination that changes the list", late->message_count == 0, "the other one doesn't");
 }

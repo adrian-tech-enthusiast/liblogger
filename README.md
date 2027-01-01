@@ -23,6 +23,8 @@ from [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424), and the one shared inte
   `logger_status_text()` has a sentence for it.
 - **A message with numbers is one call,** as with `printf()`, and the compiler compares each value
   with the format. Nothing is formatted when nobody listens.
+- **A message about a file is one call too,** with the path and the reason. A long path shows its
+  end.
 - **A text that is too long says so,** with ` [cut off]` at its end. The cut never stands in the
   middle of a letter of UTF-8.
 - **A recorder for your tests:** it keeps the messages as text, so one comparison shows what a
@@ -126,6 +128,42 @@ Error: the file with the results is missing.
 `logger_log_text()` has a header of its own. It takes any number of values, and has an attribute for
 the compiler. Both aren't in the rules for the code of this library, and the header says why it has
 them all the same. In your program, the compiler warns when a value doesn't fit its `%d` or `%s`.
+
+### Example: a file that can't be opened
+
+```c
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <logger.h>
+
+int main(void) {
+  enum logger_status status = logger_add_stream(stderr, LOGGER_WARNING, LOGGER_SHORT);
+  if (status != LOGGER_OK) {
+    return EXIT_FAILURE;
+  }
+
+  const char *path = "no_folder/settings.csv";
+  FILE *file = fopen(path, "r");
+  if (file == NULL) {
+    const char *reason = strerror(errno);
+    logger_log_file(LOGGER_WARNING, "settings", "cannot open", path, reason);
+    return EXIT_SUCCESS;
+  }
+  fclose(file);
+  return EXIT_SUCCESS;
+}
+```
+
+It prints:
+
+```text
+Warning: cannot open 'no_folder/settings.csv': No such file or directory.
+```
+
+The reason can also be the sentence of a status, such as `logger_status_text()` gives. It has its
+full stop already, and gets no second one. Without a reason, hand over `NULL`.
 
 ### Example: everything in a file, with the time
 
@@ -371,6 +409,7 @@ adds or removes something:
 |---|---|
 | `logger_log()` | sends a message to each destination that takes its level |
 | `logger_error()`, `logger_warning()`, `logger_info()`, `logger_debug()` | the same, with the level in the name |
+| `logger_log_file()` | sends a message about a file: what happened, its path, and why |
 | `logger_log_text()` | sends a message with values in it, as `printf()` writes them. It is in [`include/logger_rule_exceptions.h`](include/logger_rule_exceptions.h) |
 | `logger_is_on()` | tells whether anybody listens at a level |
 | `logger_add_stream()` | writes each message to a stream too, as one line |

@@ -343,6 +343,144 @@ static int test_texts(const struct receiver *receiver) {
 }
 
 /**
+ * A message about a file, and the text that has to come.
+ */
+struct file_case {
+
+  /**
+   * What is special about it.
+   *
+   * @var const char *name.
+   */
+  const char *name;
+
+  /**
+   * What happened.
+   *
+   * @var const char *text.
+   */
+  const char *text;
+
+  /**
+   * The path.
+   *
+   * @var const char *path.
+   */
+  const char *path;
+
+  /**
+   * Why, or NULL.
+   *
+   * @var const char *reason.
+   */
+  const char *reason;
+
+  /**
+   * The text of the message.
+   *
+   * @var const char *expected.
+   */
+  const char *expected;
+};
+
+/**
+ * Log messages about a file.
+ *
+ * @param const struct receiver *receiver
+ *   Who gets the messages.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_files(const struct receiver *receiver) {
+  static const struct file_case cases[] = {
+    {"a file and a reason", "cannot open", "/etc/a.csv", "No such file", "cannot open '/etc/a.csv': No such file."},
+    {"a reason with a full stop", "cannot open", "a.csv", "It is not there.", "cannot open 'a.csv': It is not there."},
+    {"a reason that is a full stop", "cannot open", "a.csv", ".", "cannot open 'a.csv': ."},
+    {"no reason", "this file is there already:", "a.csv", NULL, "this file is there already: 'a.csv'."},
+    {"an empty reason", "read", "a.csv", "", "read 'a.csv'."},
+    {"an empty path", "cannot open", "", "No such file", "cannot open '': No such file."},
+    {"a file with three formats", "100%s", "%d%n.csv", "%s", "100%s '%d%n.csv': %s."},
+  };
+  int failure_count = 0;
+  int wrong_count = 0;
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    logger_log_file(LOGGER_CRITICAL, "tests", cases[i].text, cases[i].path, cases[i].reason);
+    failure_count += check_last_message(receiver, cases[i].expected, false, cases[i].name);
+    wrong_count += (receiver->last.level == LOGGER_CRITICAL) ? 0 : 1;
+  }
+  return failure_count + unit_test_report("logger_log_file()", wrong_count == 0, "each message has the level of the call");
+}
+
+/**
+ * Log a path that begins with a letter of two bytes, and look at what is shown of it.
+ *
+ * @param const struct receiver *receiver
+ *   Who gets the message.
+ * @param size_t later_count
+ *   How many letters of one byte follow.
+ * @param bool is_whole
+ *   Whether the first letter has to be there.
+ * @param const char *name
+ *   What is special about the length.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int check_path(const struct receiver *receiver, size_t later_count, bool is_whole, const char *name) {
+  char letters[2 * LOGGER_PATH_LENGTH] = "";
+  memset(letters, 'p', later_count);
+  char path[sizeof(letters) + 2];
+  (void)snprintf(path, sizeof(path), "\xc3\xa9%s", letters);
+  char expected[3 * LOGGER_PATH_LENGTH];
+  (void)snprintf(expected, sizeof(expected), "read '%s'.", is_whole ? path : letters);
+  logger_log_file(LOGGER_INFO, "tests", "read", path, NULL);
+  return check_last_message(receiver, expected, false, name);
+}
+
+/**
+ * Log paths around the limit, and a text that leaves no room for the path.
+ *
+ * @param const struct receiver *receiver
+ *   Who gets the messages.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_long_files(const struct receiver *receiver) {
+  int failure_count = check_path(receiver, LOGGER_PATH_LENGTH - 2, true, "a path that is as long as the limit");
+  failure_count += check_path(receiver, LOGGER_PATH_LENGTH - 1, false, "a path whose first letter has half its room");
+  failure_count += check_path(receiver, LOGGER_PATH_LENGTH, false, "a path with one letter more than the limit");
+  char text[LOGGER_LINE_SIZE] = "";
+  memset(text, 't', LOGGER_LINE_SIZE - 4);
+  char expected[LOGGER_LINE_SIZE + 8];
+  (void)snprintf(expected, sizeof(expected), "%s 'a", text);
+  logger_log_file(LOGGER_INFO, "tests", text, "a.csv", "No such file");
+  return failure_count + check_last_message(receiver, expected, true, "a text that leaves no room for the path");
+}
+
+/**
+ * Log messages about a file that miss something. Each counts as lost.
+ *
+ * @param const struct receiver *receiver
+ *   Who gets no message.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_wrong_files(const struct receiver *receiver) {
+  size_t lost_before = logger_lost_count();
+  int message_count = receiver->message_count;
+  logger_log_file(LOGGER_ERROR, "tests", "cannot open", NULL, "No such file");
+  logger_log_file(LOGGER_ERROR, "tests", NULL, "a.csv", "No such file");
+  logger_log_file(LOGGER_ERROR, NULL, "cannot open", "a.csv", "No such file");
+  logger_log_file((enum logger_level)8, "tests", "cannot open", "a.csv", "No such file");
+  size_t lost_count = logger_lost_count() - lost_before;
+  int failure_count = unit_test_report("logger_log_file()", lost_count == 4, "a call without a path, a text, a source or a level is lost");
+  return failure_count + unit_test_report("logger_log_file()", receiver->message_count == message_count, "a wrong call sends nothing");
+}
+
+/**
  * Log a wide character that the language "C" can't write. printf() fails then, and sets errno.
  *
  * @param const struct receiver *receiver
@@ -373,8 +511,12 @@ static int test_error_number(void) {
   errno = EACCES;
   logger_log_text(LOGGER_NOTICE, "tests", "text %d", 2);
   int after_text = errno;
+  errno = EACCES;
+  logger_log_file(LOGGER_NOTICE, "tests", "cannot open", "a.csv", "No such file");
+  int after_file = errno;
   errno = 0;
   int failure_count = unit_test_report("logger_log()", after_log == EACCES, "errno is as it was before");
+  failure_count += unit_test_report("logger_log_file()", after_file == EACCES, "errno is as it was before");
   return failure_count + unit_test_report("logger_log_text()", after_text == EACCES, "errno is as it was before");
 }
 
@@ -426,6 +568,9 @@ static int test_messages(void) {
   failure_count += test_wrong_calls(&receiver, "a wrong call while somebody listens");
   failure_count += test_short_forms(&receiver);
   failure_count += test_texts(&receiver);
+  failure_count += test_files(&receiver);
+  failure_count += test_long_files(&receiver);
+  failure_count += test_wrong_files(&receiver);
   failure_count += test_failed_text(&receiver);
   failure_count += test_error_number();
   return failure_count + check_remove(&destination, LOGGER_OK, "the receiver for every level");
