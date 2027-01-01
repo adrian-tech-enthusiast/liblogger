@@ -92,10 +92,8 @@ void logger_set_time(logger_time_function write_time) {
 static void line_add_text(struct logger_line *line, const char *text) {
   const char *rest = text;
   while (*rest != '\0' && line->length < LINE_LIMIT) {
-    size_t control_length = utf8_measure_control(rest);
-    line->text[line->length] = (control_length > 0) ? ' ' : *rest;
+    line->text[line->length] = utf8_take_clean_byte(&rest);
     line->length++;
-    rest += (control_length > 0) ? control_length : 1;
   }
   if (*rest != '\0') {
     line->is_cut_off = true;
