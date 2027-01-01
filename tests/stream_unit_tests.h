@@ -21,12 +21,14 @@
 #ifndef STREAM_UNIT_TESTS_H
 #define STREAM_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Test a stream that can't be used, one that changes, and a disk that is full.
  *
- * @return int
- *   EXIT_SUCCESS when every test passed; otherwise EXIT_FAILURE.
+ * @return size_t
+ *   The number of failed checks.
  */
-int run_stream_unit_tests(void);
+size_t run_stream_unit_tests(void);
 
 #endif // STREAM_UNIT_TESTS_H

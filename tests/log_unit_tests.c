@@ -15,16 +15,18 @@
 
 /**
  * @file log_unit_tests.c
- * @brief The tests of a message on its way: its level, its length, and wrong calls.
+ * @brief The tests of a message on its way: its level, its text, and wrong calls.
  */
 
 #include <errno.h>
-#include <limits.h>
+#include <stdbool.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 #include <test.h>
 #include "../include/logger.h"
+#include "../include/logger_rule_exceptions.h"
+#include "../include/logger_status_codes.h"
 #include "log_unit_tests.h"
 #include "logger_checks.h"
 #include "receiver.h"
@@ -43,17 +45,17 @@ static const enum logger_level levels[LEVEL_COUNT] = {LOGGER_EMERGENCY, LOGGER_A
 /**
  * Compare each level with its number.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_numbers(void) {
+static size_t test_numbers(void) {
   int wrong_count = 0;
   for (int number = 0; number < LEVEL_COUNT; number++) {
     if ((int)levels[number] != number) {
       wrong_count++;
     }
   }
-  return unit_test_report("enum logger_level", wrong_count == 0, "the eight levels have the numbers of syslog");
+  return unit_test_report("enum logger_level", "the eight levels have the numbers of syslog", wrong_count == 0);
 }
 
 /**
@@ -64,20 +66,21 @@ static int test_numbers(void) {
  *   The only receiver.
  * @param enum logger_level level
  *   The level.
- * @param int is_expected
- *   1 when the receiver takes this level; otherwise 0.
+ * @param bool is_expected
+ *   true when the receiver takes this level; otherwise false.
  *
- * @return int
- *   1 when all is right; otherwise 0.
+ * @return bool
+ *   true when all is right; otherwise false.
  */
-static int level_is_right(struct receiver *receiver, enum logger_level level, int is_expected) {
+static bool level_is_right(struct receiver *receiver, enum logger_level level, bool is_expected) {
   receiver->message_count = 0;
   logger_log(level, "tests", "a text");
-  int is_on = logger_is_on(level);
-  if (receiver->message_count != is_expected || is_on != is_expected) {
-    return 0;
+  bool is_on = logger_is_on(level);
+  int expected_count = is_expected ? 1 : 0;
+  if (receiver->message_count != expected_count || is_on != is_expected) {
+    return false;
   }
-  return is_expected == 0 || receiver->last.level == level;
+  return !is_expected || receiver->last.level == level;
 }
 
 /**
@@ -86,35 +89,35 @@ static int level_is_right(struct receiver *receiver, enum logger_level level, in
  * @param int lowest
  *   The number of the least important level that it takes.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int check_lowest_level(int lowest) {
-  struct receiver receiver = {.answer = 0};
+static size_t check_lowest_level(int lowest) {
+  struct receiver receiver = {.answer = true};
   struct logger_destination destination = receiver_destination(&receiver, levels[lowest]);
 
   // 31 bytes, because the number has one digit.
   char name[80];
   (void)snprintf(name, sizeof(name), "a destination down to level %d", lowest);
-  int failure_count = check_add(&destination, 0, name);
+  size_t failure_count = check_add(&destination, LOGGER_OK, name);
   int wrong_count = 0;
   for (int number = 0; number < LEVEL_COUNT; number++) {
     if (!level_is_right(&receiver, levels[number], number <= lowest)) {
       wrong_count++;
     }
   }
-  failure_count += unit_test_report(name, wrong_count == 0, "it gets that level and all above");
-  return failure_count + check_remove(&destination, 0, name);
+  failure_count += unit_test_report(name, "it gets that level and all above", wrong_count == 0);
+  return failure_count + check_remove(&destination, LOGGER_OK, name);
 }
 
 /**
  * Send each level to a receiver for each lowest level.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_levels(void) {
-  int failure_count = 0;
+static size_t test_levels(void) {
+  size_t failure_count = 0;
   for (int lowest = 0; lowest < LEVEL_COUNT; lowest++) {
     failure_count += check_lowest_level(lowest);
   }
@@ -166,8 +169,8 @@ static const struct wrong_call wrong_calls[] = {
 };
 
 /**
- * Make a wrong call of both functions, and of the second one also with the length of
- * a failed snprintf().
+ * Make a wrong call of both functions that take a level. Without a text, the second one has no
+ * format.
  *
  * @param const struct wrong_call *test
  *   The call.
@@ -176,17 +179,16 @@ static const struct wrong_call wrong_calls[] = {
  * @param const char *subject
  *   Who listens.
  *
- * @return int
+ * @return size_t
  *   0 when nothing comes, and each call counts once; otherwise 1.
  */
-static int check_wrong_call(const struct wrong_call *test, const struct receiver *receiver, const char *subject) {
+static size_t check_wrong_call(const struct wrong_call *test, const struct receiver *receiver, const char *subject) {
   int message_count = receiver->message_count;
   size_t lost_before = logger_lost_count();
   logger_log(test->level, test->source, test->text);
-  logger_log_formatted(test->level, test->source, test->text, 6);
-  logger_log_formatted(test->level, test->source, test->text, -1);
+  logger_log_text(test->level, test->source, (test->text == NULL) ? NULL : "%s", "a text");
   size_t lost_count = logger_lost_count() - lost_before;
-  return unit_test_report(subject, lost_count == 3 && receiver->message_count == message_count, test->name);
+  return unit_test_report(subject, test->name, lost_count == 2 && receiver->message_count == message_count);
 }
 
 /**
@@ -197,17 +199,17 @@ static int check_wrong_call(const struct wrong_call *test, const struct receiver
  * @param const char *subject
  *   Who listens.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_wrong_calls(const struct receiver *receiver, const char *subject) {
-  int failure_count = 0;
+static size_t test_wrong_calls(const struct receiver *receiver, const char *subject) {
+  size_t failure_count = 0;
   for (size_t i = 0; i < sizeof(wrong_calls) / sizeof(wrong_calls[0]); i++) {
     failure_count += check_wrong_call(&wrong_calls[i], receiver, subject);
   }
-  int is_below_on = logger_is_on((enum logger_level)-1);
-  int is_above_on = logger_is_on((enum logger_level)8);
-  return failure_count + unit_test_report(subject, is_below_on == 0 && is_above_on == 0, "logger_is_on() gives 0 for a level that isn't one");
+  bool is_below_on = logger_is_on((enum logger_level)-1);
+  bool is_above_on = logger_is_on((enum logger_level)8);
+  return failure_count + unit_test_report(subject, "logger_is_on() gives false for a level that isn't one", !is_below_on && !is_above_on);
 }
 
 /**
@@ -217,25 +219,132 @@ static int test_wrong_calls(const struct receiver *receiver, const char *subject
  *   The receiver.
  * @param const char *expected_text
  *   The text. The source has to be "tests".
- * @param int is_cut_off
- *   1 when the message has to say that its text was cut off; otherwise 0.
+ * @param bool is_cut_off
+ *   true when the message has to say that its text was cut off; otherwise false.
  * @param const char *name
  *   What is checked.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int check_last_message(const struct receiver *receiver, const char *expected_text, int is_cut_off, const char *name) {
+static size_t check_last_message(const struct receiver *receiver, const char *expected_text, bool is_cut_off, const char *name) {
   int source_difference = strcmp(receiver->last.source, "tests");
-  int failure_count = unit_test_report(name, source_difference == 0, "it has its source");
+  size_t failure_count = unit_test_report(name, "it has its source", source_difference == 0);
   failure_count += unit_test_text(name, receiver->text, expected_text);
-  return failure_count + unit_test_report(name, receiver->last.is_cut_off == is_cut_off, "it says whether its text was cut off");
+  return failure_count + unit_test_report(name, "it says whether its text was cut off", receiver->last.is_cut_off == is_cut_off);
 }
 
 /**
- * A length, and whether the message has to say that its text was cut off.
+ * A function that sends a message of one level.
  */
-struct length_case {
+struct short_form {
+
+  /**
+   * Its name.
+   *
+   * @var const char *name.
+   */
+  const char *name;
+
+  /**
+   * The function.
+   *
+   * @var void (*log)(const char *source, const char *text).
+   */
+  void (*log)(const char *source, const char *text);
+
+  /**
+   * The level.
+   *
+   * @var enum logger_level level.
+   */
+  enum logger_level level;
+};
+
+/**
+ * Log with each function that has its level in the name. The text looks like a format, and has to
+ * arrive as it is.
+ *
+ * @param const struct receiver *receiver
+ *   Who gets the messages.
+ *
+ * @return size_t
+ *   The number of tests that failed.
+ */
+static size_t test_short_forms(const struct receiver *receiver) {
+  static const struct short_form forms[] = {
+    {"logger_error()", logger_error, LOGGER_ERROR},
+    {"logger_warning()", logger_warning, LOGGER_WARNING},
+    {"logger_info()", logger_info, LOGGER_INFO},
+    {"logger_debug()", logger_debug, LOGGER_DEBUG},
+  };
+  size_t failure_count = 0;
+  for (size_t i = 0; i < sizeof(forms) / sizeof(forms[0]); i++) {
+    size_t lost_before = logger_lost_count();
+    forms[i].log("tests", "100%s of 20%d%n");
+    failure_count += check_last_message(receiver, "100%s of 20%d%n", false, forms[i].name);
+    failure_count += unit_test_report(forms[i].name, "it has its level", receiver->last.level == forms[i].level);
+    forms[i].log(NULL, "a text");
+    forms[i].log("tests", NULL);
+    size_t lost_count = logger_lost_count() - lost_before;
+    failure_count += unit_test_report(forms[i].name, "a call without a source or a text is lost", lost_count == 2);
+  }
+  return failure_count;
+}
+
+/**
+ * Log a text with as many letters as asked for, and look at what comes.
+ *
+ * @param const struct receiver *receiver
+ *   Who gets the message.
+ * @param int letter_count
+ *   How many letters the text has.
+ * @param int expected_count
+ *   How many of them have to come.
+ * @param const char *name
+ *   What is special about the number.
+ *
+ * @return size_t
+ *   The number of tests that failed.
+ */
+static size_t check_length(const struct receiver *receiver, int letter_count, int expected_count, const char *name) {
+  char letters[2 * LOGGER_LINE_SIZE];
+  memset(letters, 'x', sizeof(letters));
+  letters[expected_count] = '\0';
+  logger_log_text(LOGGER_NOTICE, "tests", "%0*d", letter_count, 0);
+  for (int i = 0; i < expected_count; i++) {
+    letters[i] = '0';
+  }
+  return check_last_message(receiver, letters, expected_count < letter_count, name);
+}
+
+/**
+ * Log finished texts, and texts with values in them.
+ *
+ * @param const struct receiver *receiver
+ *   Who gets the messages.
+ *
+ * @return size_t
+ *   The number of tests that failed.
+ */
+static size_t test_texts(const struct receiver *receiver) {
+  logger_log(LOGGER_NOTICE, "tests", "a finished text");
+  size_t failure_count = check_last_message(receiver, "a finished text", false, "a finished text");
+  logger_log_text(LOGGER_NOTICE, "tests", "only %d of %zu runs of '%s' finished: %.1f%%.", 180, (size_t)200, "a", 90.0);
+  failure_count += check_last_message(receiver, "only 180 of 200 runs of 'a' finished: 90.0%.", false, "a text with four values");
+  logger_log_text(LOGGER_NOTICE, "tests", "no value");
+  failure_count += check_last_message(receiver, "no value", false, "a text without a value");
+  logger_log_text(LOGGER_NOTICE, "tests", "%s", "");
+  failure_count += check_last_message(receiver, "", false, "a value that is an empty text");
+  failure_count += check_length(receiver, LOGGER_LINE_SIZE - 1, LOGGER_LINE_SIZE - 1, "a text that fits exactly");
+  failure_count += check_length(receiver, LOGGER_LINE_SIZE, LOGGER_LINE_SIZE - 1, "a text that is one letter too long");
+  return failure_count + check_length(receiver, 5000, LOGGER_LINE_SIZE - 1, "a text that is far too long");
+}
+
+/**
+ * A message about a file, and the text that has to come.
+ */
+struct file_case {
 
   /**
    * What is special about it.
@@ -245,138 +354,232 @@ struct length_case {
   const char *name;
 
   /**
-   * The text.
+   * What happened.
    *
    * @var const char *text.
    */
   const char *text;
 
   /**
-   * What snprintf() is said to have given for it.
+   * The path.
    *
-   * @var int length.
+   * @var const char *path.
    */
-  int length;
+  const char *path;
 
   /**
-   * The text of the message that comes.
+   * Why, or NULL.
+   *
+   * @var const char *reason.
+   */
+  const char *reason;
+
+  /**
+   * The text of the message.
    *
    * @var const char *expected.
    */
   const char *expected;
-
-  /**
-   * 1 when the text was cut off; otherwise 0.
-   *
-   * @var int is_cut_off.
-   */
-  int is_cut_off;
 };
 
 /**
- * What stands in the place of a text that is longer than its length.
- */
-#define LONGER_TEXT "(this message is longer than its given length)"
-
-/**
- * The lengths.
- */
-static const struct length_case length_cases[] = {
-  {"a text that fits exactly", "a text", 6, "a text", 0},
-  {"a text that is one letter too long", "a text", 7, "a text", 1},
-  {"a text that is far too long", "a text", INT_MAX, "a text", 1},
-  {"a length that is one too small", "a text", 5, LONGER_TEXT, 0},
-  {"a length of 0 for a text", "a text", 0, LONGER_TEXT, 0},
-  {"a number in the place of a length", "only %d runs finished.", 3, LONGER_TEXT, 0},
-  {"an empty text", "", 0, "", 0},
-  {"a text of which nothing is left", "", 6, "", 1},
-};
-
-/**
- * Log a finished text, and a text for each length.
+ * Log messages about a file.
  *
  * @param const struct receiver *receiver
  *   Who gets the messages.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_texts(const struct receiver *receiver) {
-  logger_log(LOGGER_NOTICE, "tests", "a finished text");
-  int failure_count = check_last_message(receiver, "a finished text", 0, "a finished text");
-  for (size_t i = 0; i < sizeof(length_cases) / sizeof(length_cases[0]); i++) {
-    const struct length_case *test = &length_cases[i];
-    logger_log_formatted(LOGGER_NOTICE, "tests", test->text, test->length);
-    failure_count += check_last_message(receiver, test->expected, test->is_cut_off, test->name);
+static size_t test_files(const struct receiver *receiver) {
+  static const struct file_case cases[] = {
+    {"a file and a reason", "cannot open", "/etc/a.csv", "No such file", "cannot open '/etc/a.csv': No such file."},
+    {"a reason with a full stop", "cannot open", "a.csv", "It is not there.", "cannot open 'a.csv': It is not there."},
+    {"a reason that is a full stop", "cannot open", "a.csv", ".", "cannot open 'a.csv': ."},
+    {"no reason", "this file is there already:", "a.csv", NULL, "this file is there already: 'a.csv'."},
+    {"an empty reason", "read", "a.csv", "", "read 'a.csv'."},
+    {"an empty path", "cannot open", "", "No such file", "cannot open '': No such file."},
+    {"a file with three formats", "100%s", "%d%n.csv", "%s", "100%s '%d%n.csv': %s."},
+  };
+  size_t failure_count = 0;
+  int wrong_count = 0;
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    logger_log_file(LOGGER_CRITICAL, "tests", cases[i].text, cases[i].path, cases[i].reason);
+    failure_count += check_last_message(receiver, cases[i].expected, false, cases[i].name);
+    wrong_count += (receiver->last.level == LOGGER_CRITICAL) ? 0 : 1;
   }
-  return failure_count;
+  return failure_count + unit_test_report("logger_log_file()", "each message has the level of the call", wrong_count == 0);
 }
 
 /**
- * Log a text whose snprintf() failed. It has no end, and ASan and Valgrind see
- * whoever looks for it.
+ * Log a path that begins with a letter of two bytes, and look at what is shown of it.
+ *
+ * @param const struct receiver *receiver
+ *   Who gets the message.
+ * @param size_t later_count
+ *   How many letters of one byte follow.
+ * @param bool is_whole
+ *   Whether the first letter has to be there.
+ * @param const char *name
+ *   What is special about the length.
+ *
+ * @return size_t
+ *   The number of tests that failed.
+ */
+static size_t check_path(const struct receiver *receiver, size_t later_count, bool is_whole, const char *name) {
+  char letters[2 * LOGGER_PATH_LENGTH] = "";
+  memset(letters, 'p', later_count);
+  char path[sizeof(letters) + 2];
+  (void)snprintf(path, sizeof(path), "\xc3\xa9%s", letters);
+  char expected[3 * LOGGER_PATH_LENGTH];
+  (void)snprintf(expected, sizeof(expected), "read '%s'.", is_whole ? path : letters);
+  logger_log_file(LOGGER_INFO, "tests", "read", path, NULL);
+  return check_last_message(receiver, expected, false, name);
+}
+
+/**
+ * Log paths around the limit, and a text that leaves no room for the path.
+ *
+ * @param const struct receiver *receiver
+ *   Who gets the messages.
+ *
+ * @return size_t
+ *   The number of tests that failed.
+ */
+static size_t test_long_files(const struct receiver *receiver) {
+  size_t failure_count = check_path(receiver, LOGGER_PATH_LENGTH - 2, true, "a path that is as long as the limit");
+  failure_count += check_path(receiver, LOGGER_PATH_LENGTH - 1, false, "a path whose first letter has half its room");
+  failure_count += check_path(receiver, LOGGER_PATH_LENGTH, false, "a path with one letter more than the limit");
+  char text[LOGGER_LINE_SIZE] = "";
+  memset(text, 't', LOGGER_LINE_SIZE - 4);
+  char expected[LOGGER_LINE_SIZE + 8];
+  (void)snprintf(expected, sizeof(expected), "%s 'a", text);
+  logger_log_file(LOGGER_INFO, "tests", text, "a.csv", "No such file");
+  return failure_count + check_last_message(receiver, expected, true, "a text that leaves no room for the path");
+}
+
+/**
+ * Log messages about a file that miss something. Each counts as lost.
+ *
+ * @param const struct receiver *receiver
+ *   Who gets no message.
+ *
+ * @return size_t
+ *   The number of tests that failed.
+ */
+static size_t test_wrong_files(const struct receiver *receiver) {
+  size_t lost_before = logger_lost_count();
+  int message_count = receiver->message_count;
+  logger_log_file(LOGGER_ERROR, "tests", "cannot open", NULL, "No such file");
+  logger_log_file(LOGGER_ERROR, "tests", NULL, "a.csv", "No such file");
+  logger_log_file(LOGGER_ERROR, NULL, "cannot open", "a.csv", "No such file");
+  logger_log_file((enum logger_level)8, "tests", "cannot open", "a.csv", "No such file");
+  size_t lost_count = logger_lost_count() - lost_before;
+  size_t failure_count = unit_test_report("logger_log_file()", "a call without a path, a text, a source or a level is lost", lost_count == 4);
+  return failure_count + unit_test_report("logger_log_file()", "a wrong call sends nothing", receiver->message_count == message_count);
+}
+
+/**
+ * Log a wide character that the language "C" can't write. printf() fails then, and sets errno.
  *
  * @param const struct receiver *receiver
  *   Who gets the message.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_failed_text(const struct receiver *receiver) {
-  char *text = malloc(3);
-  if (text == NULL) {
-    return unit_test_report("a negative length", 0, "a block for a text");
-  }
-  memset(text, 'x', 3);
-  logger_log_formatted(LOGGER_NOTICE, "tests", text, -1);
-  free(text);
-  return check_last_message(receiver, "(this message could not be written)", 0, "a negative length");
+static size_t test_failed_text(const struct receiver *receiver) {
+  errno = EACCES;
+  logger_log_text(LOGGER_NOTICE, "tests", "the letter %lc", (wint_t)0x20AC);
+  int error_number = errno;
+  errno = 0;
+  size_t failure_count = check_last_message(receiver, "(this message could not be written)", false, "a value that can't be written");
+  return failure_count + unit_test_report("logger_log_text()", "errno is as it was before, also after a value that can't be written", error_number == EACCES);
 }
 
 /**
  * Log with each function while errno holds an error. The receiver changes it.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_error_number(void) {
+static size_t test_error_number(void) {
   errno = EACCES;
   logger_log(LOGGER_NOTICE, "tests", "a text");
+  int after_log = errno;
+  errno = EACCES;
+  logger_log_text(LOGGER_NOTICE, "tests", "text %d", 2);
   int after_text = errno;
   errno = EACCES;
-  logger_log_formatted(LOGGER_NOTICE, "tests", "a text", 6);
-  int after_formatted = errno;
-  errno = EACCES;
-  logger_log_formatted(LOGGER_NOTICE, "tests", "a text", -1);
-  int after_failed = errno;
+  logger_log_file(LOGGER_NOTICE, "tests", "cannot open", "a.csv", "No such file");
+  int after_file = errno;
   errno = 0;
-  int failure_count = unit_test_report("logger_log()", after_text == EACCES, "errno is as it was before");
-  failure_count += unit_test_report("logger_log_formatted()", after_formatted == EACCES, "errno is as it was before");
-  return failure_count + unit_test_report("logger_log_formatted()", after_failed == EACCES, "errno is as it was before, also after a negative length");
+  size_t failure_count = unit_test_report("logger_log()", "errno is as it was before", after_log == EACCES);
+  failure_count += unit_test_report("logger_log_file()", "errno is as it was before", after_file == EACCES);
+  return failure_count + unit_test_report("logger_log_text()", "errno is as it was before", after_text == EACCES);
+}
+
+/**
+ * Tell whether logger_log_text() formats a text. Its format has a "%n", which writes down how many
+ * letters stand in front of it.
+ *
+ * @return bool
+ *   true when it does; otherwise false.
+ */
+static bool is_formatted(void) {
+  int letter_count = -1;
+  logger_log_text(LOGGER_INFO, "tests", "four%n", &letter_count);
+  return letter_count == 4;
+}
+
+/**
+ * Check that a text is formatted only when somebody takes its level.
+ *
+ * @return size_t
+ *   The number of tests that failed.
+ */
+static size_t test_cost(void) {
+  struct receiver receiver = {.answer = true};
+  bool is_alone_formatted = is_formatted();
+  struct logger_destination destination = receiver_destination(&receiver, LOGGER_NOTICE);
+  size_t failure_count = check_add(&destination, LOGGER_OK, "a receiver that doesn't take the level");
+  bool is_unwanted_formatted = is_formatted();
+  failure_count += check_remove(&destination, LOGGER_OK, "the receiver that doesn't take the level");
+  destination.lowest_level = LOGGER_INFO;
+  failure_count += check_add(&destination, LOGGER_OK, "a receiver that takes the level");
+  bool is_wanted_formatted = is_formatted();
+  failure_count += check_remove(&destination, LOGGER_OK, "the receiver that takes the level");
+  failure_count += unit_test_report("a text with values", "it isn't formatted when nobody takes its level", !is_alone_formatted && !is_unwanted_formatted);
+  return failure_count + unit_test_report("a text with values", "it is formatted when somebody does", is_wanted_formatted);
 }
 
 /**
  * Look at the messages that a receiver for every level gets.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_messages(void) {
-  struct receiver receiver = {.answer = 0};
-  int failure_count = test_wrong_calls(&receiver, "a wrong call while nobody listens");
+static size_t test_messages(void) {
+  struct receiver receiver = {.answer = true};
+  size_t failure_count = test_wrong_calls(&receiver, "a wrong call while nobody listens");
   struct logger_destination destination = receiver_destination(&receiver, LOGGER_DEBUG);
-  failure_count += check_add(&destination, 0, "a receiver for every level");
+  failure_count += check_add(&destination, LOGGER_OK, "a receiver for every level");
   failure_count += test_wrong_calls(&receiver, "a wrong call while somebody listens");
+  failure_count += test_short_forms(&receiver);
   failure_count += test_texts(&receiver);
+  failure_count += test_files(&receiver);
+  failure_count += test_long_files(&receiver);
+  failure_count += test_wrong_files(&receiver);
   failure_count += test_failed_text(&receiver);
   failure_count += test_error_number();
-  return failure_count + check_remove(&destination, 0, "the receiver for every level");
+  return failure_count + check_remove(&destination, LOGGER_OK, "the receiver for every level");
 }
 
 /** {@inheritdoc} */
-int run_log_unit_tests(void) {
-  int failure_count = test_numbers();
+size_t run_log_unit_tests(void) {
+  size_t failure_count = test_numbers();
   failure_count += test_levels();
   failure_count += test_messages();
-  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  failure_count += test_cost();
+  return failure_count;
 }

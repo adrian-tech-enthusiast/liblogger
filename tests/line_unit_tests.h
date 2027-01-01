@@ -21,12 +21,14 @@
 #ifndef LINE_UNIT_TESTS_H
 #define LINE_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Test the lines that a stream gets.
  *
- * @return int
- *   EXIT_SUCCESS when every test passed; otherwise EXIT_FAILURE.
+ * @return size_t
+ *   The number of failed checks.
  */
-int run_line_unit_tests(void);
+size_t run_line_unit_tests(void);
 
 #endif // LINE_UNIT_TESTS_H

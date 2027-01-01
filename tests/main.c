@@ -24,6 +24,7 @@
 #include "line_unit_tests.h"
 #include "log_unit_tests.h"
 #include "recorder_unit_tests.h"
+#include "status_unit_tests.h"
 #include "stream_unit_tests.h"
 #include "thread_unit_tests.h"
 
@@ -35,14 +36,15 @@
  */
 int main(void) {
   static const struct unit_test_group groups[] = {
-    {"a message on its way", run_log_unit_tests},
-    {"the destinations", run_destination_unit_tests},
-    {"a line", run_line_unit_tests},
-    {"a stream", run_stream_unit_tests},
-    {"the recorder", run_recorder_unit_tests},
-    {"several threads", run_thread_unit_tests},
+    {"a message on its way", run_log_unit_tests, NULL},
+    {"the destinations", run_destination_unit_tests, NULL},
+    {"a line", run_line_unit_tests, NULL},
+    {"a stream", run_stream_unit_tests, NULL},
+    {"the recorder", run_recorder_unit_tests, NULL},
+    {"several threads", run_thread_unit_tests, NULL},
+    {"the statuses", run_status_unit_tests, NULL},
   };
 
   // The library allocates nothing, so there are no blocks to count.
-  return unit_test_run_groups(groups, sizeof(groups) / sizeof(groups[0]), NULL, NULL);
+  return unit_test_run_groups(groups, sizeof(groups) / sizeof(groups[0]));
 }

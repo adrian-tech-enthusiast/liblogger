@@ -15,11 +15,11 @@
 
 /**
  * @file line_unit_tests.c
- * @brief The tests of a line: its two forms, its time, control characters and cuts.
+ * @brief The tests of a line: its two forms, its time, control characters, cuts, and wrong calls.
  */
 
+#include <stdbool.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <test.h>
 #include "../include/logger.h"
@@ -29,6 +29,16 @@
  * The room for a line and one letter more, so that a line that is too long shows.
  */
 #define BLOCK_SIZE (LOGGER_LINE_SIZE + 2)
+
+/**
+ * How many control characters stand at the start of a long text.
+ */
+#define CONTROL_COUNT 10
+
+/**
+ * How many letters fill a line behind "Info: " and a space for each control character.
+ */
+#define LETTER_COUNT (LOGGER_LINE_SIZE - 7 - CONTROL_COUNT)
 
 /**
  * The names of a level in the two forms, by its number.
@@ -47,144 +57,129 @@ static const char *const names[][2] = {
 /**
  * Write a time that is always the same.
  *
- * @param char *text
+ * @param char *text_out
  *   Gets the time.
  * @param size_t size
  *   The room.
  *
- * @return int
- *   0, or 1 when it can't be written.
+ * @return bool
+ *   true, or false when it can't be written.
  */
-static int write_fixed_time(char *text, size_t size) {
-  int length = snprintf(text, size, "2026-12-22 21:05:12");
-  return length != 19;
+static bool write_fixed_time(char *text_out, size_t size) {
+  int length = snprintf(text_out, size, "2026-12-22 21:05:12");
+  return length == 19;
 }
 
 /**
  * Write a time with a tab in it.
  *
- * @param char *text
+ * @param char *text_out
  *   Gets the time.
  * @param size_t size
  *   The room.
  *
- * @return int
- *   0, or 1 when it can't be written.
+ * @return bool
+ *   true, or false when it can't be written.
  */
-static int write_time_with_tab(char *text, size_t size) {
-  int length = snprintf(text, size, "21:05\t12");
-  return length != 8;
+static bool write_time_with_tab(char *text_out, size_t size) {
+  int length = snprintf(text_out, size, "21:05\t12");
+  return length == 8;
 }
 
 /**
  * Fail, and leave something in the block.
  *
- * @param char *text
+ * @param char *text_out
  *   Gets something that isn't a time.
  * @param size_t size
  *   The room.
  *
- * @return int
- *   1.
+ * @return bool
+ *   false.
  */
-static int fail_time(char *text, size_t size) {
-  memset(text, 'x', size);
-  return 1;
-}
-
-/**
- * Fail as fail_time() does, and say it with a number below 0.
- *
- * @param char *text
- *   Gets something that isn't a time.
- * @param size_t size
- *   The room.
- *
- * @return int
- *   -1.
- */
-static int fail_time_below_zero(char *text, size_t size) {
-  int status = fail_time(text, size);
-  return -status;
+static bool fail_time(char *text_out, size_t size) {
+  memset(text_out, 'x', size);
+  return false;
 }
 
 /**
  * Write no time, and say that all went well.
  *
- * @param char *text
+ * @param char *text_out
  *   Not used.
  * @param size_t size
  *   Not used.
  *
- * @return int
- *   0.
+ * @return bool
+ *   true.
  */
-static int write_no_time(char *text, size_t size) {
-  (void)text;
+static bool write_no_time(char *text_out, size_t size) {
+  (void)text_out;
   (void)size;
-  return 0;
+  return true;
 }
 
 /**
  * Fill the whole block, and leave no zero at its end.
  *
- * @param char *text
+ * @param char *text_out
  *   Gets the letters.
  * @param size_t size
  *   The room.
  *
- * @return int
- *   0, or 1 when the room isn't the one that the header names.
+ * @return bool
+ *   true, or false when the room isn't the one that the header names.
  */
-static int fill_time(char *text, size_t size) {
-  memset(text, '9', size);
-  return size != LOGGER_TIME_SIZE;
+static bool fill_time(char *text_out, size_t size) {
+  memset(text_out, '9', size);
+  return size == LOGGER_TIME_SIZE;
 }
 
 /**
  * Write a time only into a block whose bytes are all 0, as the header promises.
  *
- * @param char *text
+ * @param char *text_out
  *   Gets the time.
  * @param size_t size
  *   The room.
  *
- * @return int
- *   0, or 1 when a byte isn't 0, or when the time can't be written.
+ * @return bool
+ *   true, or false when a byte isn't 0, or when the time can't be written.
  */
-static int write_time_over_zeros(char *text, size_t size) {
+static bool write_time_over_zeros(char *text_out, size_t size) {
   for (size_t i = 0; i < size; i++) {
-    if (text[i] != '\0') {
-      return 1;
+    if (text_out[i] != '\0') {
+      return false;
     }
   }
-  return write_fixed_time(text, size);
+  return write_fixed_time(text_out, size);
 }
 
 /**
- * Write a message as the destination of a stream does.
- *
- * @param const struct logger_message *message
- *   The message.
- * @param struct logger_stream *target
- *   The stream.
- *
- * @return int
- *   What the destination answers. 1 also when it has no function.
+ * What a line looks like, and where its time comes from.
  */
-static int write_line(const struct logger_message *message, struct logger_stream *target) {
-  struct logger_destination destination = logger_stream_destination(target, LOGGER_DEBUG);
-  if (destination.write_message == NULL) {
-    return 1;
-  }
-  return destination.write_message(message, destination.context);
-}
+struct line_form {
+
+  /**
+   * The form.
+   *
+   * @var enum logger_form form.
+   */
+  enum logger_form form;
+
+  /**
+   * The function for the time, or NULL.
+   *
+   * @var logger_time_function write_time.
+   */
+  logger_time_function write_time;
+};
 
 /**
- * Write a message to an empty file, and compare all that is in it then.
+ * Write a message as a line, and compare it.
  *
- * @param struct logger_stream target
- *   The form and the time. The stream is set here.
+ * @param struct line_form target
+ *   The form and the time.
  * @param const struct logger_message *message
  *   The message.
  * @param const char *expected
@@ -192,19 +187,21 @@ static int write_line(const struct logger_message *message, struct logger_stream
  * @param const char *name
  *   What is checked.
  *
- * @return int
- *   0 when the line is right; otherwise 1.
+ * @return size_t
+ *   The number of tests that failed.
  */
-static int check_line(struct logger_stream target, const struct logger_message *message, const char *expected, const char *name) {
-  target.stream = tmpfile();
-  if (target.stream == NULL) {
-    return unit_test_report("a line of a stream", 0, "a file for a line");
-  }
-  int status = write_line(message, &target);
+static size_t check_line(struct line_form target, const struct logger_message *message, const char *expected, const char *name) {
+  char line[BLOCK_SIZE];
+
+  // No byte is zero before, but for the last one, which no line reaches.
+  memset(line, 'x', sizeof(line));
+  line[BLOCK_SIZE - 1] = '\0';
+  logger_set_time(target.write_time);
+  size_t length = logger_write_line(message, target.form, line, sizeof(line));
+  logger_set_time(NULL);
   size_t expected_length = strlen(expected);
-  int is_same = unit_test_stream_holds(target.stream, expected, expected_length);
-  int close_status = fclose(target.stream);
-  return unit_test_report("a line of a stream", status == 0 && is_same != 0 && close_status == 0, name);
+  size_t failure_count = unit_test_report("the number of bytes", name, length == expected_length);
+  return failure_count + unit_test_text(name, line, expected);
 }
 
 /**
@@ -213,21 +210,21 @@ static int check_line(struct logger_stream target, const struct logger_message *
  * @param int level
  *   The number of the level.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int check_forms(int level) {
-  const struct logger_stream short_form = {NULL, LOGGER_SHORT, write_fixed_time};
-  const struct logger_stream long_form = {NULL, LOGGER_LONG, write_fixed_time};
-  const struct logger_stream form_without_time = {NULL, LOGGER_LONG, NULL};
-  const struct logger_message message = {(enum logger_level)level, "calibrate", "only 180 of 200 runs finished.", 0};
+static size_t check_forms(int level) {
+  const struct line_form short_form = {LOGGER_SHORT, write_fixed_time};
+  const struct line_form long_form = {LOGGER_LONG, write_fixed_time};
+  const struct line_form form_without_time = {LOGGER_LONG, NULL};
+  const struct logger_message message = {(enum logger_level)level, "calibrate", "only 180 of 200 runs finished.", false};
 
   // Each line has less than 100 bytes and each name less than 60, so they fit.
   char expected[BLOCK_SIZE];
   char name[80];
   (void)snprintf(expected, sizeof(expected), "%s: only 180 of 200 runs finished.\n", names[level][0]);
   (void)snprintf(name, sizeof(name), "the short form of level %d", level);
-  int failure_count = check_line(short_form, &message, expected, name);
+  size_t failure_count = check_line(short_form, &message, expected, name);
   (void)snprintf(expected, sizeof(expected), "2026-12-22 21:05:12 %s calibrate: only 180 of 200 runs finished.\n", names[level][1]);
   (void)snprintf(name, sizeof(name), "the long form of level %d", level);
   failure_count += check_line(long_form, &message, expected, name);
@@ -239,11 +236,11 @@ static int check_forms(int level) {
 /**
  * Write a message for each level.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_forms(void) {
-  int failure_count = 0;
+static size_t test_forms(void) {
+  size_t failure_count = 0;
   for (int level = 0; level < 8; level++) {
     failure_count += check_forms(level);
   }
@@ -253,18 +250,16 @@ static int test_forms(void) {
 /**
  * Write a message with each odd function for the time.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_times(void) {
-  const struct logger_message message = {LOGGER_INFO, "tests", "a text", 0};
-  const struct logger_stream failing = {NULL, LOGGER_LONG, fail_time};
-  const struct logger_stream failing_below_zero = {NULL, LOGGER_LONG, fail_time_below_zero};
-  const struct logger_stream empty = {NULL, LOGGER_LONG, write_no_time};
-  const struct logger_stream with_tab = {NULL, LOGGER_LONG, write_time_with_tab};
-  const struct logger_stream endless = {NULL, LOGGER_LONG, fill_time};
-  int failure_count = check_line(failing, &message, "INFO tests: a text\n", "a time that fails is left out");
-  failure_count += check_line(failing_below_zero, &message, "INFO tests: a text\n", "a time that fails with -1 is left out too");
+static size_t test_times(void) {
+  const struct logger_message message = {LOGGER_INFO, "tests", "a text", false};
+  const struct line_form failing = {LOGGER_LONG, fail_time};
+  const struct line_form empty = {LOGGER_LONG, write_no_time};
+  const struct line_form with_tab = {LOGGER_LONG, write_time_with_tab};
+  const struct line_form endless = {LOGGER_LONG, fill_time};
+  size_t failure_count = check_line(failing, &message, "INFO tests: a text\n", "a time that fails is left out");
   failure_count += check_line(empty, &message, "INFO tests: a text\n", "an empty time is left out");
   failure_count += check_line(with_tab, &message, "21:05 12 INFO tests: a text\n", "a tab in the time becomes a space");
 
@@ -274,17 +269,17 @@ static int test_times(void) {
   failure_count += check_line(endless, &message, expected, "a time without an end gets one");
 
   // The last time has left its letters where the next one gets its room.
-  const struct logger_stream over_zeros = {.stream = NULL, .form = LOGGER_LONG, .write_time = write_time_over_zeros};
+  const struct line_form over_zeros = {.form = LOGGER_LONG, .write_time = write_time_over_zeros};
   return failure_count + check_line(over_zeros, &message, "2026-12-22 21:05:12 INFO tests: a text\n", "the room of a time holds only zeros before");
 }
 
 /**
  * Write a text with every byte except 0, and one in the source.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_control_characters(void) {
+static size_t test_control_characters(void) {
   char text[256] = "";
   char expected[BLOCK_SIZE] = "INFO a b: ";
   size_t start = strlen(expected);
@@ -297,23 +292,48 @@ static int test_control_characters(void) {
     }
   }
   expected[start + 255] = '\n';
-  const struct logger_message message = {LOGGER_INFO, "a\nb", text, 0};
-  const struct logger_stream target = {NULL, LOGGER_LONG, NULL};
+  const struct logger_message message = {LOGGER_INFO, "a\nb", text, false};
+  const struct line_form target = {LOGGER_LONG, NULL};
   return check_line(target, &message, expected, "33 control characters become spaces, and all others stay");
 }
 
 /**
  * Write the control characters that have two bytes, and their neighbors.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_two_byte_controls(void) {
-  const struct logger_stream target = {NULL, LOGGER_SHORT, NULL};
-  const struct logger_message controls = {LOGGER_INFO, "tests", "a\xc2\x80""b\xc2\x9b""c\xc2\x9f", 0};
-  int failure_count = check_line(target, &controls, "Info: a  b  c  \n", "U+0080, U+009B and U+009F become two spaces, also at the end");
-  const struct logger_message neighbors = {LOGGER_INFO, "tests", "\xc2\xa0\xc3\x80\xc3\x9b\xe2\x82\x80\xc2 \xc2", 0};
+static size_t test_two_byte_controls(void) {
+  const struct line_form target = {LOGGER_SHORT, NULL};
+  const struct logger_message controls = {LOGGER_INFO, "tests", "a\xc2\x80""b\xc2\x9b""c\xc2\x9f", false};
+  size_t failure_count = check_line(target, &controls, "Info: a b c \n", "U+0080, U+009B and U+009F become one space each, also at the end");
+  const struct logger_message neighbors = {LOGGER_INFO, "tests", "\xc2\xa0\xc3\x80\xc3\x9b\xe2\x82\x80\xc2 \xc2", false};
   return failure_count + check_line(target, &neighbors, "Info: \xc2\xa0\xc3\x80\xc3\x9b\xe2\x82\x80\xc2 \xc2\n", "letters with the same bytes stay, and half a letter too");
+}
+
+/**
+ * Write lines that have more bytes than a line before their control characters of two bytes become
+ * one space each: one that fits then, and one with a letter more.
+ *
+ * @return size_t
+ *   The number of tests that failed.
+ */
+static size_t test_long_controls(void) {
+  char text[2 * LOGGER_LINE_SIZE] = "";
+  char expected[BLOCK_SIZE] = "Info: ";
+  for (size_t i = 0; i < CONTROL_COUNT; i++) {
+    memcpy(&text[2 * i], "\xc2\x85", 2);
+    expected[6 + i] = ' ';
+  }
+  memset(&text[2 * CONTROL_COUNT], 'x', LETTER_COUNT);
+  memset(&expected[6 + CONTROL_COUNT], 'x', LETTER_COUNT);
+  expected[LOGGER_LINE_SIZE - 1] = '\n';
+  const struct line_form target = {LOGGER_SHORT, NULL};
+  const struct logger_message message = {LOGGER_INFO, "tests", text, false};
+  size_t failure_count = check_line(target, &message, expected, "ten controls of two bytes, and a line that is full with one space for each");
+  text[2 * CONTROL_COUNT + LETTER_COUNT] = 'x';
+  memcpy(&expected[LOGGER_LINE_SIZE - 11], " [cut off]\n", 11);
+  return failure_count + check_line(target, &message, expected, "ten controls of two bytes, and one letter too many");
 }
 
 /**
@@ -381,12 +401,12 @@ static const struct cut_case cut_cases[] = {
  * @param const struct cut_case *test
  *   The letter.
  *
- * @return int
+ * @return size_t
  *   0 when the line is right; otherwise 1.
  */
-static int check_cut_by_caller(const struct cut_case *test) {
-  const struct logger_stream target = {NULL, LOGGER_SHORT, NULL};
-  const struct logger_message message = {LOGGER_WARNING, "tests", test->end, 1};
+static size_t check_cut_by_caller(const struct cut_case *test) {
+  const struct line_form target = {LOGGER_SHORT, NULL};
+  const struct logger_message message = {LOGGER_WARNING, "tests", test->end, true};
   char expected[BLOCK_SIZE];
   (void)snprintf(expected, sizeof(expected), "Warning: %s [cut off]\n", test->expected_end);
   return check_line(target, &message, expected, test->name);
@@ -404,10 +424,10 @@ static int check_cut_by_caller(const struct cut_case *test) {
  * @param const struct cut_case *test
  *   The letter.
  *
- * @return int
+ * @return size_t
  *   0 when the line is right; otherwise 1.
  */
-static int check_cut_by_line(const struct cut_case *test) {
+static size_t check_cut_by_line(const struct cut_case *test) {
   char text[2 * LOGGER_LINE_SIZE];
   memset(text, 'x', sizeof(text));
   text[sizeof(text) - 1] = '\0';
@@ -421,8 +441,8 @@ static int check_cut_by_line(const struct cut_case *test) {
   char expected[BLOCK_SIZE];
   (void)snprintf(expected, sizeof(expected), "Warning: %s [cut off]\n", kept);
 
-  const struct logger_stream target = {NULL, LOGGER_SHORT, NULL};
-  const struct logger_message message = {LOGGER_WARNING, "tests", text, 0};
+  const struct line_form target = {LOGGER_SHORT, NULL};
+  const struct logger_message message = {LOGGER_WARNING, "tests", text, false};
   char name[80];
   (void)snprintf(name, sizeof(name), "%s, where a long line ends", test->name);
   return check_line(target, &message, expected, name);
@@ -431,11 +451,11 @@ static int check_cut_by_line(const struct cut_case *test) {
 /**
  * Cut letters of UTF-8 in each way.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_cut_letters(void) {
-  int failure_count = 0;
+static size_t test_cut_letters(void) {
+  size_t failure_count = 0;
   for (size_t i = 0; i < sizeof(cut_cases) / sizeof(cut_cases[0]); i++) {
     failure_count += check_cut_by_caller(&cut_cases[i]);
     failure_count += check_cut_by_line(&cut_cases[i]);
@@ -448,8 +468,8 @@ static int test_cut_letters(void) {
  *
  * @param int letter_count
  *   How many letters the text has.
- * @param int is_cut_off
- *   1 when the message says that its text was cut off; otherwise 0.
+ * @param bool is_cut_off
+ *   true when the message says that its text was cut off; otherwise false.
  * @param int left_count
  *   How many of them have to stand in the line.
  * @param const char *end
@@ -457,10 +477,10 @@ static int test_cut_letters(void) {
  * @param const char *name
  *   What is checked.
  *
- * @return int
+ * @return size_t
  *   0 when the line is right; otherwise 1.
  */
-static int check_long_text(int letter_count, int is_cut_off, int left_count, const char *end, const char *name) {
+static size_t check_long_text(int letter_count, bool is_cut_off, int left_count, const char *end, const char *name) {
   char text[2 * LOGGER_LINE_SIZE];
 
   // No expected line is longer than LOGGER_LINE_SIZE, so it fits.
@@ -469,7 +489,7 @@ static int check_long_text(int letter_count, int is_cut_off, int left_count, con
   text[letter_count] = '\0';
   (void)snprintf(expected, sizeof(expected), "Warning: %.*s%s\n", left_count, text, end);
   const struct logger_message message = {LOGGER_WARNING, "tests", text, is_cut_off};
-  const struct logger_stream target = {NULL, LOGGER_SHORT, NULL};
+  const struct line_form target = {LOGGER_SHORT, NULL};
   return check_line(target, &message, expected, name);
 }
 
@@ -477,47 +497,131 @@ static int check_long_text(int letter_count, int is_cut_off, int left_count, con
  * Write lines around the limit of 1,024 bytes, and texts that were cut off.
  * "Warning: " has 9 letters, " [cut off]" has 10, and the line feed is one more.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_lengths(void) {
-  int failure_count = check_long_text(1013, 0, 1013, "", "a line of 1023 bytes is whole");
-  failure_count += check_long_text(1014, 0, 1014, "", "a line of 1024 bytes is whole");
-  failure_count += check_long_text(1015, 0, 1004, " [cut off]", "a line of 1025 bytes is cut to 1024");
-  failure_count += check_long_text(2000, 0, 1004, " [cut off]", "a line of 2010 bytes is cut to 1024");
-  failure_count += check_long_text(20, 1, 20, " [cut off]", "a text that the caller cut off says so");
-  failure_count += check_long_text(1004, 1, 1004, " [cut off]", "the mark fits exactly");
-  failure_count += check_long_text(1005, 1, 1004, " [cut off]", "the mark takes the place of the last letter");
-  failure_count += check_long_text(0, 0, 0, "", "an empty text");
-  failure_count += check_long_text(0, 1, 0, " [cut off]", "an empty text that the caller cut off");
+static size_t test_lengths(void) {
+  size_t failure_count = check_long_text(1013, false, 1013, "", "a line of 1023 bytes is whole");
+  failure_count += check_long_text(1014, false, 1014, "", "a line of 1024 bytes is whole");
+  failure_count += check_long_text(1015, false, 1004, " [cut off]", "a line of 1025 bytes is cut to 1024");
+  failure_count += check_long_text(2000, false, 1004, " [cut off]", "a line of 2010 bytes is cut to 1024");
+  failure_count += check_long_text(20, true, 20, " [cut off]", "a text that the caller cut off says so");
+  failure_count += check_long_text(1004, true, 1004, " [cut off]", "the mark fits exactly");
+  failure_count += check_long_text(1005, true, 1004, " [cut off]", "the mark takes the place of the last letter");
+  failure_count += check_long_text(0, false, 0, "", "an empty text");
+  failure_count += check_long_text(0, true, 0, " [cut off]", "an empty text that the caller cut off");
   return failure_count;
 }
 
 /**
  * Write a source that takes the whole line, which has 1,024 bytes then.
  *
- * @return int
+ * @return size_t
  *   0 when the line is right; otherwise 1.
  */
-static int test_long_source(void) {
+static size_t test_long_source(void) {
   char source[2 * LOGGER_LINE_SIZE];
   char expected[2 * LOGGER_LINE_SIZE];
   memset(source, 'y', sizeof(source));
   source[sizeof(source) - 1] = '\0';
   (void)snprintf(expected, sizeof(expected), "INFO %.1008s [cut off]\n", source);
-  const struct logger_message message = {LOGGER_INFO, source, "a text", 0};
-  const struct logger_stream target = {NULL, LOGGER_LONG, NULL};
+  const struct logger_message message = {LOGGER_INFO, source, "a text", false};
+  const struct line_form target = {LOGGER_LONG, NULL};
   return check_line(target, &message, expected, "a source that is too long is cut off");
 }
 
+/**
+ * A call of logger_write_line() that is refused.
+ */
+struct refused_line {
+
+  /**
+   * What is wrong.
+   *
+   * @var const char *name.
+   */
+  const char *name;
+
+  /**
+   * The message.
+   *
+   * @var struct logger_message message.
+   */
+  struct logger_message message;
+
+  /**
+   * The form.
+   *
+   * @var enum logger_form form.
+   */
+  enum logger_form form;
+
+  /**
+   * The size of the array.
+   *
+   * @var size_t size.
+   */
+  size_t size;
+};
+
+/**
+ * Write lines with calls that are refused. Each differs in one thing from a right one, and leaves
+ * an empty text.
+ *
+ * @return size_t
+ *   The number of tests that failed.
+ */
+static size_t test_refused_lines(void) {
+  static const struct refused_line cases[] = {
+    {"an array without room for the zero byte of a long line", {LOGGER_INFO, "tests", "a text", false}, LOGGER_LONG, LOGGER_LINE_SIZE},
+    {"a level below the first one has no line", {(enum logger_level)-1, "tests", "a text", false}, LOGGER_LONG, BLOCK_SIZE},
+    {"a level above the last one has no line", {(enum logger_level)8, "tests", "a text", false}, LOGGER_LONG, BLOCK_SIZE},
+    {"a message without a source has no line", {LOGGER_INFO, NULL, "a text", false}, LOGGER_LONG, BLOCK_SIZE},
+    {"a message without a text has no line", {LOGGER_INFO, "tests", NULL, false}, LOGGER_LONG, BLOCK_SIZE},
+    {"a form below the first one has no line", {LOGGER_INFO, "tests", "a text", false}, (enum logger_form)-1, BLOCK_SIZE},
+    {"a form above the last one has no line", {LOGGER_INFO, "tests", "a text", false}, (enum logger_form)2, BLOCK_SIZE},
+  };
+  size_t failure_count = 0;
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    char line[BLOCK_SIZE] = "old";
+    size_t length = logger_write_line(&cases[i].message, cases[i].form, line, cases[i].size);
+    failure_count += unit_test_report("logger_write_line()", cases[i].name, length == 0 && line[0] == '\0');
+  }
+  return failure_count;
+}
+
+/**
+ * Write lines without a message, without an array, and into arrays at the limit of the size.
+ *
+ * @return size_t
+ *   The number of tests that failed.
+ */
+static size_t test_missing_places(void) {
+  const struct logger_message message = {LOGGER_INFO, "tests", "a text", false};
+  char line[LOGGER_LINE_SIZE + 1] = "old";
+  size_t length = logger_write_line(NULL, LOGGER_LONG, line, sizeof(line));
+  size_t failure_count = unit_test_report("logger_write_line()", "no message has no line", length == 0 && line[0] == '\0');
+  length = logger_write_line(&message, LOGGER_LONG, NULL, sizeof(line));
+  failure_count += unit_test_report("logger_write_line()", "no array gets nothing", length == 0);
+  line[0] = 'o';
+  length = logger_write_line(&message, LOGGER_LONG, line, 0);
+  failure_count += unit_test_report("logger_write_line()", "an array without a byte gets nothing", length == 0 && line[0] == 'o');
+  length = logger_write_line(&message, LOGGER_LONG, line, sizeof(line));
+  failure_count += unit_test_report("logger_write_line()", "the smallest array that is allowed", length == 19);
+  return failure_count + unit_test_text("the line in the smallest array", line, "INFO tests: a text\n");
+}
+
 /** {@inheritdoc} */
-int run_line_unit_tests(void) {
-  int failure_count = test_forms();
+size_t run_line_unit_tests(void) {
+  size_t failure_count = test_forms();
   failure_count += test_times();
   failure_count += test_control_characters();
   failure_count += test_two_byte_controls();
+  failure_count += test_long_controls();
   failure_count += test_lengths();
   failure_count += test_long_source();
   failure_count += test_cut_letters();
-  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  failure_count += test_refused_lines();
+  failure_count += test_missing_places();
+  return failure_count;
 }

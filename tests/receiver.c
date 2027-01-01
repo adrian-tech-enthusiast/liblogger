@@ -20,6 +20,7 @@
  */
 
 #include <errno.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include "receiver.h"
 
@@ -31,15 +32,15 @@
  * @param void *context
  *   The receiver.
  *
- * @return int
+ * @return bool
  *   The receiver's answer.
  */
-static int receive_message(const struct logger_message *message, void *context) {
+static bool receive_message(const struct logger_message *message, void *context) {
   struct receiver *receiver = context;
   receiver->message_count++;
   receiver->last = *message;
 
-  // Every text of the tests is shorter than 100 bytes.
+  // Every text of the tests is as long as a line at most, and a longer one would show.
   (void)snprintf(receiver->text, sizeof(receiver->text), "%s", message->text);
   errno = ENOSPC;
   return receiver->answer;

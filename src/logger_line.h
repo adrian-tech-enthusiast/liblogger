@@ -22,6 +22,8 @@
 #ifndef LOGGER_LINE_H
 #define LOGGER_LINE_H
 
+#include <stdbool.h>
+#include <stddef.h>
 #include "../include/logger.h"
 
 /**
@@ -44,25 +46,37 @@ struct logger_line {
   size_t length;
 
   /**
-   * 1 when a part of the message is missing; otherwise 0.
+   * true when a part of the message is missing; otherwise false.
    *
-   * @var int is_cut_off.
+   * @var bool is_cut_off.
    */
-  int is_cut_off;
+  bool is_cut_off;
 };
 
 /**
  * Write a message into a line, with its line feed.
  *
- * @param struct logger_line *line
+ * @param struct logger_line *line_out
  *   Receives the line. What was in it is gone.
  * @param const struct logger_message *message
  *   The message.
  * @param enum logger_form form
  *   What the line looks like.
- * @param logger_time_function write_time
- *   Writes the time for the long form, or NULL for a line without one.
+ * @param bool has_time
+ *   true for a line that has the time in the long form, when there is one; false for a line that
+ *   never has it.
  */
-void logger_internal_build_line(struct logger_line *line, const struct logger_message *message, enum logger_form form, logger_time_function write_time);
+void logger_internal_build_line(struct logger_line *line_out, const struct logger_message *message, enum logger_form form, bool has_time);
+
+/**
+ * Tell whether a form is one of the two.
+ *
+ * @param enum logger_form form
+ *   The form.
+ *
+ * @return bool
+ *   true when it is; otherwise false.
+ */
+bool logger_internal_is_form(enum logger_form form);
 
 #endif // LOGGER_LINE_H

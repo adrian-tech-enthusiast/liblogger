@@ -25,6 +25,7 @@
 
 #include <errno.h>
 #include <stdatomic.h>
+#include <stdbool.h>
 #include "logger_delivery.h"
 #include "logger_destinations.h"
 
@@ -47,8 +48,8 @@ void logger_internal_count_lost_message(void) {
  *   The message.
  */
 static void deliver_to_destination(const struct logger_destination *destination, const struct logger_message *message) {
-  int status = destination->write_message(message, destination->context);
-  if (status != 0) {
+  bool has_arrived = destination->write_message(message, destination->context);
+  if (!has_arrived) {
     logger_internal_count_lost_message();
   }
 }
@@ -59,8 +60,8 @@ void logger_internal_deliver_message(const struct logger_message *message) {
   int error_number = errno;
 
   // A destination that logs would call itself without end.
-  int enter_status = logger_internal_enter_delivery();
-  if (enter_status != 0) {
+  bool has_entered = logger_internal_enter_delivery();
+  if (!has_entered) {
     logger_internal_count_lost_message();
     return;
   }

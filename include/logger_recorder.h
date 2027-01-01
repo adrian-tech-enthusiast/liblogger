@@ -18,7 +18,7 @@
  * @brief Keeps the messages of a program as text, so that a test can compare them.
  *
  *   struct logger_recorder recorder;
- *   int status = logger_recorder_start(&recorder);
+ *   enum logger_status status = logger_recorder_start(&recorder);
  *   ...
  *   const char *messages = logger_recorder_take(&recorder);
  *   // "ERROR settings: the rate is below 0.\n"
@@ -38,6 +38,7 @@
 
 #include <stddef.h>
 #include "logger.h"
+#include "logger_status_codes.h"
 
 /**
  * The bytes of a recorder's text. 64 of them stay free for the line that says how many
@@ -87,12 +88,12 @@ struct logger_recorder {
  * @param struct logger_recorder *recorder
  *   The recorder. It needs no value before.
  *
- * @return int
- *   0 when it runs. 1 when it is NULL, or runs already: then its lines stay. Also 1
- *   when logger_add_destination() refuses it: there are LOGGER_DESTINATION_LIMIT already,
- *   or the call comes from inside the function of a destination.
+ * @return enum logger_status
+ *   LOGGER_OK when it runs. LOGGER_BAD_ARGUMENT when it is NULL. LOGGER_ADDED_ALREADY when it runs
+ *   already: then its lines stay. Otherwise what logger_add_destination() says:
+ *   LOGGER_NO_ROOM, or LOGGER_INSIDE_A_MESSAGE.
  */
-int logger_recorder_start(struct logger_recorder *recorder);
+enum logger_status logger_recorder_start(struct logger_recorder *recorder);
 
 /**
  * Give the messages since the start or the last take, and forget them.
@@ -121,10 +122,11 @@ const char* logger_recorder_take(struct logger_recorder *recorder);
  * @param struct logger_recorder *recorder
  *   The recorder.
  *
- * @return int
- *   0 when it is stopped. 1 when it is NULL, or didn't run. Also 1 when the call comes from
- *   inside the function of a destination: the recorder goes on then.
+ * @return enum logger_status
+ *   LOGGER_OK when it is stopped. LOGGER_BAD_ARGUMENT when it is NULL, and LOGGER_NOT_ADDED when
+ *   it didn't run. LOGGER_INSIDE_A_MESSAGE when the call comes from the function of a destination:
+ *   the recorder goes on then.
  */
-int logger_recorder_stop(struct logger_recorder *recorder);
+enum logger_status logger_recorder_stop(struct logger_recorder *recorder);
 
 #endif // LOGGER_RECORDER_H

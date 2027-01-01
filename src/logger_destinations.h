@@ -16,13 +16,14 @@
 /**
  * @file logger_destinations.h
  * @brief What the other files ask the list of destinations: logger.c whether a level is one of
- *   the eight, logger_delivery.c who takes it, and logger_recorder.c whether its own
- *   destination is there.
+ *   the eight, logger_delivery.c who takes it, logger_stream.c whether the list can change now,
+ *   and logger_recorder.c whether its own destination is there.
  */
 
 #ifndef LOGGER_DESTINATIONS_H
 #define LOGGER_DESTINATIONS_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include "../include/logger.h"
 
@@ -32,10 +33,10 @@
  * @param enum logger_level level
  *   The level.
  *
- * @return int
- *   1 when it is; otherwise 0.
+ * @return bool
+ *   true when it is; otherwise false.
  */
-int logger_internal_is_level(enum logger_level level);
+bool logger_internal_is_level(enum logger_level level);
 
 /**
  * Give the next destination that takes a level, in the order in which they were added.
@@ -51,15 +52,24 @@ int logger_internal_is_level(enum logger_level level);
 const struct logger_destination* logger_internal_next_destination(enum logger_level level, size_t *place);
 
 /**
+ * Tell whether this thread hands a message to the destinations.
+ *
+ * @return bool
+ *   true from logger_internal_enter_delivery() to logger_internal_leave_delivery(); otherwise
+ *   false.
+ */
+bool logger_internal_is_delivering(void);
+
+/**
  * Mark that this thread hands a message to the destinations. Until
  * logger_internal_leave_delivery(), a destination that it calls can't add or remove one: the
  * next one would miss the message. The mark says nothing to other threads.
  *
- * @return int
- *   0 when the delivery can begin. 1 when this thread is inside of one already, because a
+ * @return bool
+ *   true when the delivery can begin. false when this thread is inside of one already, because a
  *   destination logs a message itself.
  */
-int logger_internal_enter_delivery(void);
+bool logger_internal_enter_delivery(void);
 
 /**
  * Take the mark of logger_internal_enter_delivery() away.
@@ -72,9 +82,9 @@ void logger_internal_leave_delivery(void);
  * @param const struct logger_destination *destination
  *   The destination. Only its address is compared, so nothing of it is read.
  *
- * @return int
- *   1 when it is; otherwise 0.
+ * @return bool
+ *   true when it is; otherwise false.
  */
-int logger_internal_has_destination(const struct logger_destination *destination);
+bool logger_internal_has_destination(const struct logger_destination *destination);
 
 #endif // LOGGER_DESTINATIONS_H
