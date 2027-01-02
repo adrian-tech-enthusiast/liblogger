@@ -201,10 +201,13 @@ size_t logger_write_line(const struct logger_message *message, enum logger_form 
   if (line_out == NULL || size == 0) {
     return 0;
   }
-  line_out[0] = '\0';
   if (size <= LOGGER_LINE_SIZE || !message_is_whole(message) || !logger_internal_is_form(form)) {
+    line_out[0] = '\0';
     return 0;
   }
+
+  // The texts of the message may stand in the memory of the line, so they are read before anything
+  // is written.
   struct logger_line line;
   logger_internal_build_line(&line, message, form, true);
   memcpy(line_out, line.text, line.length);

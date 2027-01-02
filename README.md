@@ -64,12 +64,12 @@ liblogger, and a program never needs it. Only the tests need
 
 The newest version is on the [releases
 page](https://github.com/adrian-tech-enthusiast/liblogger/releases). These commands install version
-3.0.1:
+3.0.2:
 
 1. Download the library and its four headers:
 
    ```bash
-   VERSION=v3.0.1
+   VERSION=v3.0.2
    sudo curl -fL https://github.com/adrian-tech-enthusiast/liblogger/releases/download/$VERSION/liblogger.so.3 -o /usr/local/lib/liblogger.so.3
    sudo ln -sf liblogger.so.3 /usr/local/lib/liblogger.so
    for header in logger logger_recorder logger_rule_exceptions logger_status_codes; do
@@ -114,7 +114,12 @@ int main(void) {
   logger_debug("calibrate", "the last run is over.");
 
   status = logger_remove_stream(stderr);
-  return (status == LOGGER_OK) ? EXIT_SUCCESS : EXIT_FAILURE;
+  if (status != LOGGER_OK) {
+    const char *reason = logger_status_text(status);
+    fprintf(stderr, "Error: cannot stop logging to the screen. %s\n", reason);
+    return EXIT_FAILURE;
+  }
+  return EXIT_SUCCESS;
 }
 ```
 
@@ -141,6 +146,8 @@ them all the same. In your program, the compiler warns when a value doesn't fit 
 int main(void) {
   enum logger_status status = logger_add_stream(stderr, LOGGER_WARNING, LOGGER_SHORT);
   if (status != LOGGER_OK) {
+    const char *reason = logger_status_text(status);
+    fprintf(stderr, "Error: %s\n", reason);
     return EXIT_FAILURE;
   }
 
@@ -267,7 +274,12 @@ int main(void) {
   status = logger_remove_destination(&counter);
 
   printf("%d warning.\n", warning_count);
-  return (status == LOGGER_OK) ? EXIT_SUCCESS : EXIT_FAILURE;
+  if (status != LOGGER_OK) {
+    const char *reason = logger_status_text(status);
+    fprintf(stderr, "Error: cannot stop counting. %s\n", reason);
+    return EXIT_FAILURE;
+  }
+  return EXIT_SUCCESS;
 }
 ```
 
