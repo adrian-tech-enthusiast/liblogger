@@ -469,7 +469,7 @@ void logger_set_time(logger_time_function write_time);
  *   What the line looks like.
  * @param char *line_out
  *   Receives the line with its line feed, and a zero byte behind it. It is an empty text when the
- *   call is refused.
+ *   call is refused. It may be the memory of the message's text or source, which are read first.
  * @param size_t size
  *   The size of the array: LOGGER_LINE_SIZE + 1 or more, so that each line has room in it.
  *

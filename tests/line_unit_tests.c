@@ -611,6 +611,53 @@ static size_t test_missing_places(void) {
   return failure_count + unit_test_text("the line in the smallest array", line, "INFO tests: a text\n");
 }
 
+/**
+ * Write a line into the memory of one of its texts.
+ *
+ * @param size_t text_start
+ *   Where the text begins in the block.
+ * @param size_t line_start
+ *   Where the line begins in it.
+ * @param bool is_source
+ *   Whether the text is the source of the message, and not its text.
+ * @param const char *name
+ *   What the test is for.
+ *
+ * @return size_t
+ *   The number of tests that failed.
+ */
+static size_t check_shared_text(size_t text_start, size_t line_start, bool is_source, const char *name) {
+  char block[BLOCK_SIZE + 8];
+  memset(block, 'x', sizeof(block));
+  memcpy(&block[text_start], "seven ducks", sizeof("seven ducks"));
+  struct logger_message message = {LOGGER_INFO, "tests", &block[text_start], false};
+  const char *expected = "INFO tests: seven ducks\n";
+  if (is_source) {
+    message = (struct logger_message){LOGGER_INFO, &block[text_start], "a text", false};
+    expected = "INFO seven ducks: a text\n";
+  }
+  size_t length = logger_write_line(&message, LOGGER_LONG, &block[line_start], LOGGER_LINE_SIZE + 1);
+  size_t expected_length = strlen(expected);
+  bool is_right = (length == expected_length && strcmp(&block[line_start], expected) == 0);
+  return unit_test_report("logger_write_line()", name, is_right);
+}
+
+/**
+ * Write lines into the memory of the message's text, and of its source.
+ *
+ * @return size_t
+ *   The number of tests that failed.
+ */
+static size_t test_shared_texts(void) {
+  size_t failure_count = check_shared_text(0, 0, false, "a line in the place of its text");
+  failure_count += check_shared_text(0, 4, false, "a line that begins inside of its text");
+  failure_count += check_shared_text(4, 0, false, "a line that begins before its text");
+  failure_count += check_shared_text(0, 0, true, "a line in the place of its source");
+  failure_count += check_shared_text(0, 4, true, "a line that begins inside of its source");
+  failure_count += check_shared_text(4, 0, true, "a line that begins before its source");
+  return failure_count;
+}
+
 /** {@inheritdoc} */
 size_t run_line_unit_tests(void) {
   size_t failure_count = test_forms();
@@ -623,5 +670,6 @@ size_t run_line_unit_tests(void) {
   failure_count += test_cut_letters();
   failure_count += test_refused_lines();
   failure_count += test_missing_places();
+  failure_count += test_shared_texts();
   return failure_count;
 }
