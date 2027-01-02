@@ -64,12 +64,12 @@ liblogger, and a program never needs it. Only the tests need
 
 The newest version is on the [releases
 page](https://github.com/adrian-tech-enthusiast/liblogger/releases). These commands install version
-3.0.2:
+3.1.0:
 
 1. Download the library and its four headers:
 
    ```bash
-   VERSION=v3.0.2
+   VERSION=v3.1.0
    sudo curl -fL https://github.com/adrian-tech-enthusiast/liblogger/releases/download/$VERSION/liblogger.so.3 -o /usr/local/lib/liblogger.so.3
    sudo ln -sf liblogger.so.3 /usr/local/lib/liblogger.so
    for header in logger logger_recorder logger_rule_exceptions logger_status_codes; do
