@@ -429,7 +429,7 @@ adds or removes something:
 | `logger_set_time()` | says who writes the time of a line in the long form |
 | `logger_add_destination()` | adds a `struct logger_destination`, with a function of your own |
 | `logger_remove_destination()` | removes it |
-| `logger_write_line()` | writes a message as the line that a stream gets |
+| `logger_write_line()` | writes a message as the line that a stream gets, into an array of `LOGGER_LINE_TEXT_SIZE` bytes |
 | `logger_lost_count()` | gives the number of messages that got lost |
 | `logger_recorder_start()` | starts to keep all messages in a `struct logger_recorder` |
 | `logger_recorder_take()` | gives those since the last call as one text |
