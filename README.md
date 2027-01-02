@@ -64,12 +64,12 @@ liblogger, and a program never needs it. Only the tests need
 
 The newest version is on the [releases
 page](https://github.com/adrian-tech-enthusiast/liblogger/releases). These commands install version
-3.0.2:
+3.1.0:
 
 1. Download the library and its four headers:
 
    ```bash
-   VERSION=v3.0.2
+   VERSION=v3.1.0
    sudo curl -fL https://github.com/adrian-tech-enthusiast/liblogger/releases/download/$VERSION/liblogger.so.3 -o /usr/local/lib/liblogger.so.3
    sudo ln -sf liblogger.so.3 /usr/local/lib/liblogger.so
    for header in logger logger_recorder logger_rule_exceptions logger_status_codes; do
@@ -429,7 +429,7 @@ adds or removes something:
 | `logger_set_time()` | says who writes the time of a line in the long form |
 | `logger_add_destination()` | adds a `struct logger_destination`, with a function of your own |
 | `logger_remove_destination()` | removes it |
-| `logger_write_line()` | writes a message as the line that a stream gets |
+| `logger_write_line()` | writes a message as the line that a stream gets, into an array of `LOGGER_LINE_TEXT_SIZE` bytes |
 | `logger_lost_count()` | gives the number of messages that got lost |
 | `logger_recorder_start()` | starts to keep all messages in a `struct logger_recorder` |
 | `logger_recorder_take()` | gives those since the last call as one text |

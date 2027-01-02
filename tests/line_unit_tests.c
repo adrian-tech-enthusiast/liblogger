@@ -573,7 +573,7 @@ struct refused_line {
  */
 static size_t test_refused_lines(void) {
   static const struct refused_line cases[] = {
-    {"an array without room for the zero byte of a long line", {LOGGER_INFO, "tests", "a text", false}, LOGGER_LONG, LOGGER_LINE_SIZE},
+    {"an array without room for the zero byte of a long line", {LOGGER_INFO, "tests", "a text", false}, LOGGER_LONG, LOGGER_LINE_TEXT_SIZE - 1},
     {"a level below the first one has no line", {(enum logger_level)-1, "tests", "a text", false}, LOGGER_LONG, BLOCK_SIZE},
     {"a level above the last one has no line", {(enum logger_level)8, "tests", "a text", false}, LOGGER_LONG, BLOCK_SIZE},
     {"a message without a source has no line", {LOGGER_INFO, NULL, "a text", false}, LOGGER_LONG, BLOCK_SIZE},
@@ -598,7 +598,7 @@ static size_t test_refused_lines(void) {
  */
 static size_t test_missing_places(void) {
   const struct logger_message message = {LOGGER_INFO, "tests", "a text", false};
-  char line[LOGGER_LINE_SIZE + 1] = "old";
+  char line[LOGGER_LINE_TEXT_SIZE] = "old";
   size_t length = logger_write_line(NULL, LOGGER_LONG, line, sizeof(line));
   size_t failure_count = unit_test_report("logger_write_line()", "no message has no line", length == 0 && line[0] == '\0');
   length = logger_write_line(&message, LOGGER_LONG, NULL, sizeof(line));
@@ -609,6 +609,25 @@ static size_t test_missing_places(void) {
   length = logger_write_line(&message, LOGGER_LONG, line, sizeof(line));
   failure_count += unit_test_report("logger_write_line()", "the smallest array that is allowed", length == 19);
   return failure_count + unit_test_text("the line in the smallest array", line, "INFO tests: a text\n");
+}
+
+/**
+ * Write the longest line into the smallest array that is allowed: it fills the array.
+ *
+ * @return size_t
+ *   The number of tests that failed.
+ */
+static size_t test_longest_line(void) {
+  char text[2 * LOGGER_LINE_SIZE];
+  memset(text, 'x', sizeof(text));
+  text[sizeof(text) - 1] = '\0';
+  const struct logger_message message = {LOGGER_INFO, "tests", text, false};
+  char block[LOGGER_LINE_TEXT_SIZE + 1];
+  memset(block, 'z', sizeof(block));
+  size_t length = logger_write_line(&message, LOGGER_LONG, block, LOGGER_LINE_TEXT_SIZE);
+  bool is_full = (length == LOGGER_LINE_TEXT_SIZE - 1 && block[length] == '\0');
+  size_t failure_count = unit_test_report("logger_write_line()", "the longest line fills the smallest array", is_full);
+  return failure_count + unit_test_report("logger_write_line()", "nothing is written behind the array", block[LOGGER_LINE_TEXT_SIZE] == 'z');
 }
 
 /**
@@ -636,7 +655,7 @@ static size_t check_shared_text(size_t text_start, size_t line_start, bool is_so
     message = (struct logger_message){LOGGER_INFO, &block[text_start], "a text", false};
     expected = "INFO seven ducks: a text\n";
   }
-  size_t length = logger_write_line(&message, LOGGER_LONG, &block[line_start], LOGGER_LINE_SIZE + 1);
+  size_t length = logger_write_line(&message, LOGGER_LONG, &block[line_start], LOGGER_LINE_TEXT_SIZE);
   size_t expected_length = strlen(expected);
   bool is_right = (length == expected_length && strcmp(&block[line_start], expected) == 0);
   return unit_test_report("logger_write_line()", name, is_right);
@@ -670,6 +689,7 @@ size_t run_line_unit_tests(void) {
   failure_count += test_cut_letters();
   failure_count += test_refused_lines();
   failure_count += test_missing_places();
+  failure_count += test_longest_line();
   failure_count += test_shared_texts();
   return failure_count;
 }

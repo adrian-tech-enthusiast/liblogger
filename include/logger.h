@@ -55,6 +55,12 @@
 #define LOGGER_LINE_SIZE 1024
 
 /**
+ * The size of an array for a line of logger_write_line(): the most bytes of a line, and the zero
+ * byte behind them.
+ */
+#define LOGGER_LINE_TEXT_SIZE (LOGGER_LINE_SIZE + 1)
+
+/**
  * The most bytes of a path that logger_log_file() shows. Of a longer one it shows the end, which
  * has the name of the file.
  */
@@ -471,7 +477,7 @@ void logger_set_time(logger_time_function write_time);
  *   Receives the line with its line feed, and a zero byte behind it. It is an empty text when the
  *   call is refused. It may be the memory of the message's text or source, which are read first.
  * @param size_t size
- *   The size of the array: LOGGER_LINE_SIZE + 1 or more, so that each line has room in it.
+ *   The size of the array: LOGGER_LINE_TEXT_SIZE or more, so that each line has room in it.
  *
  * @return size_t
  *   The number of bytes of the line, without the zero byte. 0 when the call is refused: the array
