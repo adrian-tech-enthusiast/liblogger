@@ -201,7 +201,7 @@ size_t logger_write_line(const struct logger_message *message, enum logger_form 
   if (line_out == NULL || size == 0) {
     return 0;
   }
-  if (size <= LOGGER_LINE_SIZE || !message_is_whole(message) || !logger_internal_is_form(form)) {
+  if (size < LOGGER_LINE_TEXT_SIZE || !message_is_whole(message) || !logger_internal_is_form(form)) {
     line_out[0] = '\0';
     return 0;
   }

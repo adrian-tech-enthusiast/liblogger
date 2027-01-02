@@ -14,7 +14,7 @@ places:
 | a `struct logger_stream`, `destination = logger_stream_destination(&stream, level)`, and `logger_add_destination(&destination)` | `logger_add_stream(file, level, form)`. The two variables go away |
 | `logger_remove_destination(&destination)` for a stream | `logger_remove_stream(file)` |
 | `write_time` of a `struct logger_stream` | `logger_set_time(write_time)`, once for all streams |
-| `target.write_message(message, target.context)` with the destination of a stream, in a function of your own | `length = logger_write_line(message, form, line, sizeof(line))` with `char line[LOGGER_LINE_SIZE + 1]`, and then `fwrite(line, 1, length, file)` |
+| `target.write_message(message, target.context)` with the destination of a stream, in a function of your own | `length = logger_write_line(message, form, line, sizeof(line))` with `char line[LOGGER_LINE_TEXT_SIZE]`, and then `fwrite(line, 1, length, file)` |
 | a function for the time that gives an `int`: 0, or any other number when there is no time | it gives a `bool`: true, or false when there is no time |
 
 An old compiler only warns of them. Look at each warning of such a function: 0 was good, and false is
